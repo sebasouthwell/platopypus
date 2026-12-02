@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PlatOpypus box CLI (`plato`, also `porthole`) — recovery and housekeeping, run on the box as the service user (root by default).
 #
-#   plato reset-auth    forget passkeys, password, two-step codes and all sessions; print a fresh setup token.
+#   plato reset-auth    forget passkeys, password, two-step codes, all sessions and connected app devices; print a fresh
+#                       setup token (the box key stays, so apps see the same fingerprint; add --rotate-box-key to change it).
 #                          The web app shows the first-run setup screen again. Vault, files, shells, containers untouched.
 #   plato reset-totp    turn two-step codes off only (lost authenticator); passkey/password still required.
 #   plato token         print the current setup/CLI token (only useful before first setup or after reset-auth).
@@ -29,10 +30,11 @@ restart_service() {
 
 case "${1:-}" in
     reset-auth)
-        rm -f "$SEC" "$STATE/auth-sessions.json"
+        rm -f "$SEC" "$STATE/auth-sessions.json" "$STATE/devices/devices.json"
+        [ "${2:-}" = "--rotate-box-key" ] && rm -f "$STATE/devices/box.key" && echo "box key rotated: every app must connect again and will show a new box key."
         # (not `tr … | head`: under pipefail the SIGPIPE from head ended this script before the restart, 2.0.2 and earlier)
         node -e 'process.stdout.write(require("crypto").randomBytes(24).toString("base64url") + "\n")' > "$STATE/token"; chmod 600 "$STATE/token"
-        echo "passkeys, password, two-step codes and sessions removed."
+        echo "passkeys, password, two-step codes, sessions and connected devices removed."
         echo "new setup token: $(cat "$STATE/token")"
         echo "open the site: it shows the setup screen; enter this token and create a passkey."
         restart_service

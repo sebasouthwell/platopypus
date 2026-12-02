@@ -84,7 +84,7 @@ function setCookie(value, maxAgeSeconds = Math.floor(maxAgeMs / 1000)) {
 
 function newSession(req, how, extra = {}) {
     const sid = crypto.randomBytes(32).toString('base64url');
-    sessions.set(sid, { created: Date.now(), lastSeen: Date.now(), ua: (req.headers['user-agent'] || '').slice(0, 200), how, ...extra });
+    sessions.set(sid, { created: Date.now(), lastSeen: Date.now(), stepUpAt: Date.now(), ua: (req.headers['user-agent'] || '').slice(0, 200), how, ...extra });
     persist();
     clearFailures(req);
     log('auth', `signed in via ${how} from ${clientAddr(req)}`);
@@ -164,6 +164,10 @@ export function originAllowed(req) {
 export function hasCsrfHeader(req) {
     return req.headers['x-plato'] === '1' || req.headers['x-porthole'] === '1';
 }
+
+// Verified with the full sign-in (passkey or password, plus the two-step code when it is on) within the last ms.
+export function steppedUp(session, ms = 10 * 60_000) { return !!session && !session.agent && Date.now() - (session.stepUpAt || session.created || 0) < ms; }
+export function hasSessionCookie(req) { const c = parseCookies(req); return !!(c[COOKIE] || c[LEGACY_COOKIE]); }
 
 export function sessionCount() {
     return sessions.size;

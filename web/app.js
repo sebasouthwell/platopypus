@@ -4107,8 +4107,20 @@ async function loadSecurity() {
         ${s.passkeys.map(p => `<div class="row"><span class="ico kelp">${icon('key')}</span><div class="main"><div class="title">${esc(p.name)}</div><div class="sub">passkey · added ${fmtAgo(p.created)}${p.lastUsed ? ` · used ${fmtAgo(p.lastUsed)}` : ''}</div></div><button class="more" data-pk="${esc(p.id)}" aria-label="Passkey actions">${icon('more_h')}</button></div>`).join('')}
         <button class="row plain" data-add-passkey ${canPasskey ? '' : 'disabled'}><span class="ico brass">${icon('plus')}</span><div class="main"><div class="title" style="color:var(--brass)">Add a passkey for this device</div><div class="sub">${canPasskey ? 'Face ID / Touch ID / security key' : 'Needs https or localhost'}</div></div></button>
         <div class="row"><span class="ico ${s.passwordSet ? 'brass' : 'dim'}">${icon('lock')}</span><div class="main"><div class="title">Password</div><div class="sub">${s.passwordSet ? 'Set — alternative to a passkey' : 'Not set'}</div></div><button class="pill" data-password>${s.passwordSet ? 'Change' : 'Set'}</button></div>
-        <div class="row plain"><span class="ico">${icon('remote')}</span><div class="main"><div class="title">Signed-in devices</div></div><div class="kv">${s.sessions}</div>${s.sessions > 1 ? `<button class="pill danger" data-revoke>Sign out others</button>` : ''}</div>`;
+        <div class="row plain"><span class="ico">${icon('globe')}</span><div class="main"><div class="title">Signed-in browsers</div></div><div class="kv">${s.sessions}</div>${s.sessions > 1 ? `<button class="pill danger" data-revoke>Sign out others</button>` : ''}</div>
+        <div id="sec-devices"></div>`;
     const body = $('#security-body');
+    // Phones connected with the PlatOpypus app (/app/connect): each one can be removed, which cuts it off at once.
+    api('/api/devices').then(dv => {
+        const box = $('#sec-devices', body); if (!box) return;
+        box.innerHTML = `<div class="row plain"><span class="ico">${icon('remote')}</span><div class="main"><div class="title">Signed-in devices</div><div class="sub">${dv.items.length ? 'Phones connected with the PlatOpypus app' : 'None yet: connect the PlatOpypus app from its first screen'} · box key <span class="mono">${esc(dv.box.fingerprint)}</span></div></div><div class="kv">${dv.items.length}</div></div>
+            ${dv.items.map(d => `<div class="row"><span class="ico ${d.approveRoot ? 'brass' : 'dock'}">${icon(d.approveRoot ? 'shield' : 'remote')}</span><div class="main"><div class="title">${esc(d.name)}</div><div class="sub">${esc([d.model, d.os].filter(Boolean).join(' · ') || 'PlatOpypus app')} · connected ${fmtAgo(d.created)}${d.lastSeen ? ` · used ${fmtAgo(d.lastSeen)}` : ''}${d.approveRoot ? ' · approves root' : ''}</div></div><button class="pill danger" data-dev="${esc(d.id)}">Remove</button></div>`).join('')}`;
+        $$('[data-dev]', box).forEach(btn => btn.onclick = async () => {
+            const d = dv.items.find(x => x.id === btn.dataset.dev);
+            if (!await confirmDialog({ title: `Remove ${d.name}?`, text: 'It is signed out at once and must be connected again (and allowed here) to come back.', action: 'Remove' })) return;
+            try { await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' }); toast(`${d.name} removed`); loadSecurity(); } catch (ex) { toast(ex.message, true); }
+        });
+    }).catch(() => {});
     $('[data-revoke]', body)?.addEventListener('click', async () => { try { const r = await api('/api/security/sessions/revoke-others', { method: 'POST' }); toast(`Signed out ${r.revoked} other device${r.revoked === 1 ? '' : 's'}`); loadSecurity(); } catch (ex) { toast(ex.message, true); } });
     $('[data-totp]', body).onclick = () => (s.totp ? totpDisableDialog() : totpEnableDialog());
     $('[data-add-passkey]', body).onclick = addPasskeyDialog;

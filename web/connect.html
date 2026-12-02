@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Connect the PlatOpypus app</title>
+<link rel="icon" type="image/svg+xml" href="/mascot.svg">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="cx">
+<main class="cx-main">
+  <p class="cx-bad" id="cx-bad" hidden>This link is not a connection request from the PlatOpypus app. Start again from the app.</p>
+
+  <!-- Sign in (or sign in again: connecting a device needs a sign-in from the last 10 minutes) -->
+  <section id="cx-signin" hidden>
+    <header class="cx-head"><h1>PlatOpypus</h1><p class="muted" id="cx-signin-sub">Sign in to connect the app</p></header>
+    <button class="cx-pri" id="cx-passkey" type="button" hidden>Sign in with passkey</button>
+    <div class="cx-or" id="cx-or" hidden><span></span>or password<span></span></div>
+    <form id="cx-pw" hidden>
+      <label for="cx-password">Password</label>
+      <input id="cx-password" type="password" autocomplete="current-password">
+      <button class="cx-sec" type="submit">Continue</button>
+    </form>
+    <form id="cx-totp" hidden>
+      <label for="cx-code">Two-step code</label>
+      <input id="cx-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+      <button class="cx-sec" type="submit">Continue</button>
+    </form>
+    <p class="error" id="cx-signin-error" role="alert"></p>
+  </section>
+
+  <!-- Allow -->
+  <section id="cx-allow" hidden>
+    <p class="cx-site muted" id="cx-site"></p>
+    <header class="cx-head left"><h1 id="cx-title">Connect this device?</h1><p class="muted" id="cx-device"></p></header>
+    <ul class="cx-list">
+      <li><span class="cx-ok" aria-hidden="true">✓</span>See shells, services, tasks</li>
+      <li><span class="cx-ok" aria-hidden="true">✓</span>Run actions, reply to agents</li>
+      <li><span class="cx-ok" aria-hidden="true">✓</span>Send you notifications</li>
+      <li class="cx-root"><label for="cx-root"><span>Approve root requests</span><small class="muted">Off unless you turn it on · in the app with Face ID only</small></label><input id="cx-root" type="checkbox" role="switch"></li>
+    </ul>
+    <div class="cx-fp"><span class="muted">Check that the app shows the same box key</span><b id="cx-fp" class="mono"></b></div>
+    <div class="cx-actions">
+      <button class="cx-pri" id="cx-yes" type="button">Allow and connect</button>
+      <button class="cx-cancel" id="cx-no" type="button">Cancel</button>
+      <p class="cx-small">You'll get an alert on your other channels. Remove it any time in More → Security → Signed-in devices.</p>
+    </div>
+    <p class="error" id="cx-error" role="alert"></p>
+  </section>
+
+  <section id="cx-done" hidden><header class="cx-head"><h1>Back to the app</h1><p class="muted">If the app did not open, go back to it: this page can be closed.</p></header></section>
+</main>
+<script src="/vendor/webauthn.js"></script>
+<script src="/connect.js"></script>
+</body>
+</html>

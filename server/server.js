@@ -50,6 +50,7 @@ import * as jobs from './lib/jobs.js';
 import * as kitTools from './lib/kit/tools.js';
 import * as selfcheck from './lib/selfcheck.js';
 import * as handoff from './lib/handoff.js';
+import * as devices from './lib/devices.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -244,6 +245,7 @@ const server = http.createServer(async (req, res) => {
                 return res.end();
             }
         }
+        if (method === 'GET' && p === '/app/connect') return serveFile(res, path.join(webDir, 'connect.html'));
         if (method === 'GET' && vendor[p]) return serveFile(res, vendor[p], true);
         if (method === 'GET' && !p.startsWith('/api/') && !p.startsWith('/dl/')) {   // /dl/: transfer links, further down
             if (p === '/' || p === '/index.html') return serveIndex(res);
@@ -343,7 +345,11 @@ const server = http.createServer(async (req, res) => {
             return;
         }
 
-        // Everything below requires a session.
+        // The phone app's API: device tokens only, never cookies (server/lib/devices.js, docs/APP-API.md).
+        if (p.startsWith('/api/app/v1/')) return appApi(req, res, p, method);
+
+        // Everything below requires a session, and a device token is not one.
+        if (/^Plato /i.test(String(req.headers.authorization || ''))) return send(res, 401, { error: 'Device tokens work only on /api/app/v1.' });
         const session = auth.authenticate(req);
         if (!session) return send(res, 401, { error: 'Sign in first.' });
         if (method !== 'GET') {
@@ -1129,6 +1135,18 @@ const server = http.createServer(async (req, res) => {
             return send(res, 200, { ok: true, message: 'Powering off in a few seconds.' });
         }
         // Scheduled routines (More → Schedules).
+        // Connecting the phone app: Allow (needs a sign-in verified in the last 10 minutes) and the devices list.
+        if (p === '/api/app/connect' && method === 'GET') return send(res, 200, { box: devices.boxName(), ...devices.boxPublic(), signedInWith: session.how, fresh: auth.steppedUp(session, devices.STEP_UP_MS), login: creds.summary(false) });
+        if (p === '/api/app/connect/allow' && method === 'POST') {
+            if (session.agent) return send(res, 403, { error: 'Not from a shell.' });
+            if (!auth.steppedUp(session, devices.STEP_UP_MS)) return send(res, 401, { error: 'Sign in again to connect a device.', stepUp: true });
+            const b = await readJson(req, 8192);
+            const r = devices.allow(b, { by: `you (${session.how})`, addr: auth.clientAddr(req) });
+            alerts.notify('signin', `A device is being connected to PlatOpypus: ${String(b.name || 'iPhone').slice(0, 60)}${b.model ? ` (${String(b.model).slice(0, 60)})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security.`);
+            return send(res, 200, r);
+        }
+        if (p === '/api/devices' && method === 'GET') return send(res, 200, { items: devices.list(), box: devices.boxPublic() });
+        { const dm = p.match(/^\/api\/devices\/(d[0-9a-f]{16})$/); if (dm && method === 'DELETE') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); return send(res, 200, devices.revoke(dm[1], { by: `you (${session.how})` })); } }
         // Hand-offs: work agents propose for an app, approved and started by the user (server/lib/handoff.js).
         if (p === '/api/handoffs' && method === 'GET') return send(res, 200, { items: handoff.list({ app: url.searchParams.get('app') || null }) });
         { const hm = p.match(/^\/api\/handoffs\/(h[0-9a-f]{8})\/(approve|decline|start)$/);
@@ -1222,8 +1240,14 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
+const appWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
+    // The phone app's socket: the first frame must be {"t":"auth","token"} within 5 seconds.
+    if (url.pathname === '/ws/app/v1') {
+        if (auth.hasSessionCookie(req) || !auth.originAllowed(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+        return appWss.handleUpgrade(req, socket, head, ws => appSocket(ws, req));
+    }
     const m = url.pathname.match(/^\/ws\/shell\/([^/]+)$/);
     if (!m || !auth.authenticate(req) || auth.authenticate(req).agent || !auth.originAllowed(req)) {
         log('ws', `rejected upgrade from ${auth.clientAddr(req)} for ${url.pathname}`);
@@ -1299,6 +1323,55 @@ setInterval(() => zoned.ensure().catch(e => console.error(e)), 60_000);
 // Alerts: audit lines (root requests, links, credential use, new connections), sign-ins, crashed servers, commits.
 audit.onRecord(alerts.fromAudit);
 auth.events.on('signin', alerts.fromAuth);
+
+// ---------- the phone app (server/lib/devices.js; docs/APP-API.md) ----------
+async function appApi(req, res, p, method) {
+    if (auth.hasSessionCookie(req)) return send(res, 400, { error: 'This API takes device tokens, not cookies.' });
+    if (!auth.originAllowed(req)) return send(res, 403, { error: 'Bad origin.' });
+    const r = p.slice('/api/app/v1/'.length);
+    const fail = (what, e) => { auth.recordFailure(req, what); throw e; };
+    try {
+        // Without a token: rate-limited by nginx (login zone) and by the sign-in lockout.
+        if (r === 'hello' && method === 'GET') { const l = creds.summary(false); return send(res, 200, { app: 'platopypus', api: 1, name: devices.boxName(), version: RUNNING_VERSION, signIn: { passkey: l.hasPasskeys, password: l.passwordSet, totp: l.totp }, ...devices.boxPublic() }); }
+        if (['pair/redeem', 'challenge', 'session'].includes(r)) {
+            if (method !== 'POST') return send(res, 405, { error: 'POST only.' });
+            if (auth.lockedOut(req)) return send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+            const b = await readJson(req, 16 * 1024);
+            if (r === 'pair/redeem') {
+                let out; try { out = devices.redeem(b, { addr: auth.clientAddr(req) }); } catch (e) { fail('device pairing', e); }
+                alerts.notify('signin', `New device connected to PlatOpypus: ${out.device.name}${out.device.model ? ` (${out.device.model})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security → Signed-in devices.`);
+                return send(res, 200, out.reply);
+            }
+            if (r === 'challenge') { try { return send(res, 200, devices.challenge(b)); } catch (e) { if (e.status === 404) fail('device challenge', e); throw e; } }
+            try { return send(res, 200, devices.session(b)); } catch (e) { fail('device session', e); }
+        }
+        // Everything else needs a device token.
+        const who = devices.fromRequest(req);
+        if (!who) return send(res, 401, { error: 'Sign in with the device key (challenge, then session).' });
+        if (r === 'me' && method === 'GET') { const d = who.device; return send(res, 200, { deviceId: d.id, name: d.name, scopes: d.scopes, approveRoot: !!d.approveRoot, box: { name: devices.boxName(), ...devices.boxPublic(), version: RUNNING_VERSION } }); }
+        if (r === 'signout' && method === 'POST') { devices.signOut(who.token); return send(res, 200, { ok: true }); }
+        return send(res, 404, { error: 'Not in this version of the box (surfaces, functions and push come next).' });
+    } catch (e) {
+        return send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong on the box.' });
+    }
+}
+function appSocket(ws, req) {
+    let device = null;
+    const t = setTimeout(() => { if (!device) ws.close(4401, 'auth first'); }, 5000);
+    const hb = setInterval(() => { if (device) { try { ws.send(JSON.stringify({ t: 'hb', ts: Date.now() })); } catch { /* closing */ } } }, 30_000);
+    ws.on('close', () => { clearTimeout(t); clearInterval(hb); });
+    ws.on('message', data => {
+        let m; try { m = JSON.parse(String(data)); } catch { return ws.close(4400, 'not json'); }
+        if (!device) {
+            const who = m?.t === 'auth' ? devices.fromToken(m.token) : null;
+            if (!who) { auth.recordFailure(req, 'device socket'); return ws.close(4401, 'bad token'); }
+            device = who.device; clearTimeout(t); devices.attach(device.id, ws);
+            return ws.send(JSON.stringify({ t: 'hello', deviceId: device.id, ts: Date.now() }));
+        }
+        if (!devices.get(device.id)) return ws.close(4001, 'device removed');
+        if (m?.t === 'hb') devices.heartbeat(device.id, m.fg === true);
+    });
+}
 auth.events.on('lockout', alerts.fromAuth);
 setInterval(() => alerts.checkServers(services).catch(() => {}), 30_000);
 setInterval(() => limit.check().catch(() => {}), 30_000);

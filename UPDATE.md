@@ -1116,6 +1116,13 @@ phone's Update button. Mechanism:
   Elsevier (with an institution token), Wiley TDM, IEEE. Agents get search_papers, get_paper, paper_refs and
   paper_requests.
 
+- **2.29.0**: Connecting the PlatOpypus phone app (docs/APP-API.md, phase A). `/app/connect` signs you in (again, if
+  the last sign-in is over 10 minutes old) and asks to Allow the device, showing the box key to compare; the app redeems
+  a one-time code bound to its PKCE challenge and keys, then signs in with its device key for 10-minute tokens. Device
+  tokens work only on `/api/app/v1` and `/ws/app/v1`, cookies never there. More, Security lists Signed-in devices with
+  Remove (cuts the device off at once, socket included). Alerts and audit lines for every step; nginx throttles the
+  app's sign-in routes; `plato reset-auth` forgets devices (`--rotate-box-key` changes the box key).
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.
