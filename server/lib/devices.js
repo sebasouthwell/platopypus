@@ -115,12 +115,15 @@ export function redeem(body = {}, { addr = '' } = {}) {
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64(sha256(Buffer.from(verifier, 'ascii'))) !== c.challenge) throw httpError(400, 'The PKCE verifier does not match.', 'code_invalid');
     p256(body.sigPub); const kx = x25519(body.kxPub); const sig = unb64(body.sigPub);
     if (b64(sha256(Buffer.concat([sig, kx]))) !== c.dk) throw httpError(400, 'These keys are not the ones this code was made for.', 'code_invalid');
-    if (body.approvePub) p256(body.approvePub);
+    // v0.3: three Secure Enclave keys. sigPub signs sessions only; confirmPub (user presence) signs act.confirm; approvePub (biometry) signs approvals.
+    if (!body.confirmPub) throw httpError(400, 'confirmPub is needed (the user-presence key for confirmed actions).', 'bad_input');
+    p256(body.confirmPub); if (body.approvePub) p256(body.approvePub);
+    if (new Set([body.sigPub, body.confirmPub, body.approvePub].filter(Boolean)).size !== [body.sigPub, body.confirmPub, body.approvePub].filter(Boolean).length) throw httpError(400, 'The session, confirm and approve keys must be different keys.', 'bad_input');
     if (Object.values(load()).some(d => d.sigPub === body.sigPub)) throw httpError(409, 'This device key is already paired.');
     const id = `d${crypto.randomBytes(8).toString('hex')}`;
     const d = {
         id, name: c.name || clip(body.name, 60) || 'iPhone', model: c.model || clip(body.model, 60), os: clip(body.os, 40), appVersion: clip(body.appVersion, 40),
-        sigPub: body.sigPub, ...(body.approvePub ? { approvePub: body.approvePub } : {}), kxPub: body.kxPub,
+        sigPub: body.sigPub, confirmPub: body.confirmPub, ...(body.approvePub ? { approvePub: body.approvePub } : {}), kxPub: body.kxPub,
         scopes: ['read', 'act', 'act.confirm', ...(body.approvePub ? ['approve'] : [])], approveRoot: !!(c.approveRoot && body.approvePub),
         created: Date.now(), lastSeen: Date.now(), allowedBy: c.by, allowedFrom: c.addr,
     };
@@ -133,17 +136,19 @@ export function redeem(body = {}, { addr = '' } = {}) {
 
 // ---------- signing in, and signed calls ----------
 const FN_RE = /^[\w.:-]{1,120}$/;
-export function challenge({ deviceId, purpose = 'session', fn = null } = {}) {
+// purpose fn: the nonce is bound to the function and to sha256hex(JCS(inputs)), so it signs exactly one call.
+export function challenge({ deviceId, purpose = 'session', fn = null, inputs = undefined } = {}) {
     const d = get(String(deviceId || '')); if (!d) throw httpError(401, 'Unknown device: connect it again.', 'device_unknown');
     if (!['session', 'fn'].includes(purpose)) throw httpError(400, 'purpose is "session" or "fn".');
     if (purpose === 'fn' && !FN_RE.test(String(fn || ''))) throw httpError(400, 'Name the function this nonce is for.');
     sweep(); if ([...nonces.values()].filter(n => n.deviceId === d.id).length >= 20) throw httpError(429, 'Too many nonces waiting for this device.');
-    const nonce = b64(crypto.randomBytes(32)); nonces.set(nonce, { deviceId: d.id, purpose, fn: purpose === 'fn' ? fn : null, exp: Date.now() + NONCE_MS });
+    const inputsHash = purpose === 'fn' ? crypto.createHash('sha256').update(canonical(inputs ?? {}), 'utf8').digest('hex') : null;
+    const nonce = b64(crypto.randomBytes(32)); nonces.set(nonce, { deviceId: d.id, purpose, fn: purpose === 'fn' ? fn : null, inputsHash, exp: Date.now() + NONCE_MS });
     return { nonce, ts: Date.now() };
 }
-function takeNonce(nonce, deviceId, purpose, fn = null) {
+function takeNonce(nonce, deviceId, purpose, fn = null, inputsHash = null) {
     const n = nonces.get(String(nonce || '')); nonces.delete(String(nonce || ''));
-    if (!n || n.exp < Date.now() || n.deviceId !== deviceId || n.purpose !== purpose || (purpose === 'fn' && n.fn !== fn)) throw httpError(403, 'That nonce is not valid (expired, used, or for something else). Ask for a new one.', 'nonce');
+    if (!n || n.exp < Date.now() || n.deviceId !== deviceId || n.purpose !== purpose || (purpose === 'fn' && (n.fn !== fn || n.inputsHash !== inputsHash))) throw httpError(403, 'That nonce is not valid (expired, used, or for something else). Ask for a new one.', 'nonce');
 }
 function fresh(ts) { if (typeof ts !== 'number' || Math.abs(Date.now() - ts) > SKEW_MS) throw httpError(403, 'The signed time is too far from the box clock.', 'nonce'); }
 
@@ -156,11 +161,13 @@ export function session({ deviceId, nonce, ts, sig } = {}) {
     if (!quiet) audit.record('credential', 'device-session', { actor: `device ${d.name}`, id: d.id, via: 'app' });
     return { token, expires: exp };
 }
-// For act.confirm (device key) and approve (the biometry key): the call is signed with a nonce made for this function.
-export function verifyCall(device, fnId, inputs, { nonce, ts, sig } = {}, key = 'sig') {
-    takeNonce(nonce, device.id, 'fn', fnId); fresh(ts);
-    const pub = key === 'approve' ? device.approvePub : device.sigPub; if (!pub) throw httpError(403, 'This device has no approval key.', 'scope');
+// key confirm (confirmPub, user presence) or approve (approvePub, biometry): the call is signed with a nonce made for
+// this function and these inputs.
+export function verifyCall(device, fnId, inputs, { nonce, ts, sig } = {}, key = 'confirm') {
     const digest = crypto.createHash('sha256').update(canonical(inputs ?? {}), 'utf8').digest('hex');
+    takeNonce(nonce, device.id, 'fn', fnId, digest); fresh(ts);
+    const pub = key === 'approve' ? device.approvePub : device.confirmPub;
+    if (!pub) throw httpError(403, key === 'approve' ? 'This device has no approval key.' : 'This device was paired before confirm keys: connect it again.', 'scope');
     if (!verifyP256(pub, `plato-fn-v1|${device.id}|${fnId}|${digest}|${nonce}|${ts}`, sig)) throw httpError(403, 'The signature does not verify.', 'sig');
     return true;
 }

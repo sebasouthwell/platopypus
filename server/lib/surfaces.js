@@ -112,7 +112,7 @@ export async function manifest(device, seq) {
     const surfaces = {};
     for (const n of ['home', 'approvals', ...(await liveProjects()).map(p => `live/${projectId(p.project)}`)]) { try { surfaces[n] = (await build(device, n)).version; } catch { /* gone */ } }
     const fns = await F.list(device);
-    return { box: T.boxPublic().fingerprint, seq, functions: fns.hash, surfaces };
+    return { box: T.boxPublic().fingerprint, seq, functions: fns.hash, surfaces, tabs: [{ surface: 'home', title: 'Home', icon: 'house' }, { surface: 'approvals', title: 'Approvals', icon: 'checkmark.shield' }] };
 }
 
 // ---------- RFC 6902 patches ----------

@@ -26,11 +26,11 @@ async function req(path, { method = 'GET', body, cookie, token, csrf = true, add
 }
 // A phone: P-256 device key (Secure Enclave on the real thing), an approval key, and X25519.
 function phone() {
-    const sig = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), ap = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), kx = crypto.generateKeyPairSync('x25519');
+    const sig = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), cf = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), ap = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), kx = crypto.generateKeyPairSync('x25519');
     const raw = k => { const j = k.publicKey.export({ format: 'jwk' }); return Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]); };
     const sigPub = raw(sig), kxPub = Buffer.from(kx.publicKey.export({ format: 'jwk' }).x, 'base64url');
     const verifier = b64(crypto.randomBytes(48));
-    return { sig, ap, sigPub: b64(sigPub), approvePub: b64(raw(ap)), kxPub: b64(kxPub), verifier, challenge: b64(sha(Buffer.from(verifier, 'ascii'))), dk: b64(sha(Buffer.concat([sigPub, kxPub]))), state: b64(crypto.randomBytes(16)), sign: text => b64(crypto.sign('sha256', Buffer.from(text, 'utf8'), { key: sig.privateKey, dsaEncoding: 'ieee-p1363' })) };
+    return { sig, cf, ap, sigPub: b64(sigPub), confirmPub: b64(raw(cf)), approvePub: b64(raw(ap)), kxPub: b64(kxPub), verifier, challenge: b64(sha(Buffer.from(verifier, 'ascii'))), dk: b64(sha(Buffer.concat([sigPub, kxPub]))), state: b64(crypto.randomBytes(16)), sign: text => b64(crypto.sign('sha256', Buffer.from(text, 'utf8'), { key: sig.privateKey, dsaEncoding: 'ieee-p1363' })) };
 }
 
 // ---- a browser sign-in (the box-local token stands in for passkey + two-step: it is a full, fresh sign-in) ----
@@ -60,8 +60,9 @@ check('a code redeemed with keys other than its dk is refused, in the contract e
 check('and the code is gone after that one try', (await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: qcode, verifier: Q.verifier, sigPub: Q.sigPub, kxPub: Q.kxPub } })).status === 400);
 check('a wrong PKCE verifier is refused', (await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: new URL((await allow(phone())).data.redirect).searchParams.get('code'), verifier: P.verifier, sigPub: P.sigPub, kxPub: P.kxPub } })).status === 400);
 
-const red = await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code, verifier: P.verifier, sigPub: P.sigPub, approvePub: P.approvePub, kxPub: P.kxPub, name: 'Test iPhone', model: 'iPhone 17 Pro', os: 'iOS 26.2', appVersion: '0.1' } });
+const red = await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code, verifier: P.verifier, sigPub: P.sigPub, confirmPub: P.confirmPub, approvePub: P.approvePub, kxPub: P.kxPub, name: 'Test iPhone', model: 'iPhone 17 Pro', os: 'iOS 26.2', appVersion: '0.1' } });
 const reply = red.status === 200 ? JSON.parse(red.data.payload) : {};
+check('redeem without a confirm key is refused', await (async () => { const X = phone(); const c = new URL((await allow(X)).data.redirect).searchParams.get('code'); const r = await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: c, verifier: X.verifier, sigPub: X.sigPub, kxPub: X.kxPub } }); return r.status === 400 && /confirmPub/.test(r.data.error?.message); })());
 const boxKey = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: hello.data.boxSig }, format: 'jwk' });
 check('redeem pairs the device and the reply is signed by the box key', red.status === 200 && /^d[0-9a-f]{16}$/.test(reply.deviceId) && crypto.verify(null, Buffer.from(red.data.payload, 'utf8'), boxKey, Buffer.from(red.data.sig, 'base64url')), JSON.stringify(reply).slice(0, 160));
 check('the device has read, act, act.confirm and approve; root approval off unless allowed', JSON.stringify(reply.scopes) === JSON.stringify(['read', 'act', 'act.confirm', 'approve']) && reply.approveRoot === false);
@@ -103,8 +104,9 @@ check('a bad token closes the socket', s2.closed === 4401, String(s2.closed));
 
 // ---- phase B: functions ----
 const D0 = await import('/opt/platopypus/server/lib/devices.js');
-const fnSig = (fn, inputs, nonce, ts, key = P.sig) => b64(crypto.sign('sha256', Buffer.from(`plato-fn-v1|${id}|${fn}|${crypto.createHash('sha256').update(D0.canonical(inputs), 'utf8').digest('hex')}|${nonce}|${ts}`, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }));
-const signedCall = async (fn, inputs, key) => { const c = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn } })).data; const t = Date.now(); return req(`/api/app/v1/fn/${fn}`, { method: 'POST', token, csrf: false, body: { inputs, nonce: c.nonce, ts: t, sig: fnSig(fn, inputs, c.nonce, t, key) } }); };
+const fnSig = (fn, inputs, nonce, ts, key = P.cf) => b64(crypto.sign('sha256', Buffer.from(`plato-fn-v1|${id}|${fn}|${crypto.createHash('sha256').update(D0.canonical(inputs), 'utf8').digest('hex')}|${nonce}|${ts}`, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }));
+const keys = {};
+const signedCall = async (fn, inputs, key, nonceInputs = inputs) => { const c = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn, inputs: nonceInputs } })).data; keys[`${fn}:${JSON.stringify(inputs)}`] = c.key; const t = Date.now(); return req(`/api/app/v1/fn/${fn}`, { method: 'POST', token, csrf: false, body: { inputs, nonce: c.nonce, ts: t, sig: fnSig(fn, inputs, c.nonce, t, key) } }); };
 const fl = await req('/api/app/v1/functions', { token, csrf: false });
 const ids = (fl.data.functions || []).map(f => f.id);
 check('functions lists the built-ins with a hash', fl.status === 200 && /^[0-9a-f]{12}$/.test(fl.data.hash) && ['box.status', 'box.keepAlive', 'box.keepAliveClear', 'box.powerOff', 'svc.start', 'shell.new', 'shell.send', 'tunnel.open', 'handoff.approve'].every(x => ids.includes(x)), ids.slice(0, 12).join(' '));
@@ -116,11 +118,16 @@ check('unknown inputs are refused with the field named', await req('/api/app/v1/
 check('out-of-range inputs are refused', await req('/api/app/v1/fn/box.keepAlive', { method: 'POST', token, csrf: false, body: { inputs: { hours: 99 } } }).then(r => r.status === 400 && r.data.error?.field === 'hours'));
 check('an unknown function is fn_unknown', await req('/api/app/v1/fn/box.nothing', { method: 'POST', token, csrf: false, body: { inputs: {} } }).then(r => r.status === 404 && r.data.error?.code === 'fn_unknown'));
 check('an act.confirm function without a signature is refused', await req('/api/app/v1/fn/box.powerOff', { method: 'POST', token, csrf: false, body: { inputs: {} } }).then(r => r.status === 403 && ['nonce', 'sig'].includes(r.data.error?.code)));
-const po = await signedCall('box.powerOff', {}, P.sig);
-check('signed with the device key it passes the check (here: no systemd, so state)', po.status === 409 && po.data.error?.code === 'state', JSON.stringify(po.data).slice(0, 120));
-check('an approve call signed with the device key is refused', await signedCall('handoff.approve', { id: 'h00000000', decision: 'approve' }, P.sig).then(r => r.status === 403 && r.data.error?.code === 'sig'));
+const po = await signedCall('box.powerOff', {}, P.cf);
+check('the challenge says confirm for it', keys['box.powerOff:{}'] === 'confirm');
+check('signed with the confirm key it passes the check (here: no systemd, so state)', po.status === 409 && po.data.error?.code === 'state', JSON.stringify(po.data).slice(0, 120));
+check('a confirm call signed with the session key is refused', await signedCall('box.powerOff', {}, P.sig).then(r => r.status === 403 && r.data.error?.code === 'sig'));
+check('a nonce made for other inputs is refused', await signedCall('box.powerOff', {}, P.cf, { other: 1 }).then(r => r.status === 403 && r.data.error?.code === 'nonce'));
+check('an approve call signed with the confirm key is refused', await signedCall('handoff.approve', { id: 'h00000000', decision: 'approve' }, P.cf).then(r => r.status === 403 && r.data.error?.code === 'sig'));
 check('signed with the approval key it passes the check (no such hand-off: state)', await signedCall('handoff.approve', { id: 'h00000000', decision: 'approve' }, P.ap).then(r => r.status === 404 || r.data.error?.code === 'state'));
-check('a decline needs only the device key', await signedCall('handoff.approve', { id: 'h00000000', decision: 'decline' }, P.sig).then(r => r.data.error?.code !== 'sig' && r.data.error?.code !== 'nonce'));
+check('the challenge says approve for an approval', keys['handoff.approve:{"id":"h00000000","decision":"approve"}'] === 'approve');
+check('a decline needs only the confirm key, and the challenge says so', await signedCall('handoff.approve', { id: 'h00000000', decision: 'decline' }, P.cf).then(r => r.data.error?.code !== 'sig' && r.data.error?.code !== 'nonce') && keys['handoff.approve:{"id":"h00000000","decision":"decline"}'] === 'confirm');
+check('an unknown job is refused', await req('/api/app/v1/job/j0000000000', { token, csrf: false }).then(r => r.status === 404));
 const opts = await req('/api/app/v1/options/shell.folders', { token, csrf: false });
 check('dynamic options answer {options, ttl}', opts.status === 200 && opts.data.options.some(o => o.value === '' && o.label === 'Home') && opts.data.ttl > 0);
 
@@ -134,7 +141,7 @@ check('If-None-Match with the version gives 304', nm.status === 304);
 check('approvals is a document too', await req('/api/app/v1/surface/approvals', { token, csrf: false }).then(r => r.status === 200 && r.data.surface === 'approvals' && r.data.version === verOf(r.data)));
 check('an unknown surface is refused', await req('/api/app/v1/surface/nope', { token, csrf: false }).then(r => r.status === 404));
 const man = await req('/api/app/v1/manifest', { token, csrf: false });
-check('the manifest names the box, the functions hash and surface versions', man.status === 200 && man.data.functions === fl.data.hash && man.data.surfaces.home && man.data.box === hello.data.fingerprint && typeof man.data.seq === 'number', JSON.stringify(man.data).slice(0, 160));
+check('the manifest names the box, the functions hash, surface versions and tabs', man.status === 200 && man.data.tabs?.[0]?.surface === 'home' && man.data.functions === fl.data.hash && man.data.surfaces.home && man.data.box === hello.data.fingerprint && typeof man.data.seq === 'number', JSON.stringify(man.data).slice(0, 160));
 // A change on the box reaches an open socket as a patch from the version the app holds to the new one.
 const stream = await new Promise(resolve => {
     const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/app/v1`); const got = [];

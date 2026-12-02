@@ -1358,7 +1358,12 @@ async function appApi(req, res, p, method) {
                 alerts.notify('signin', `New device connected to PlatOpypus: ${out.device.name}${out.device.model ? ` (${out.device.model})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security → Signed-in devices.`);
                 return send(res, 200, out.reply);
             }
-            if (r === 'challenge') { try { return send(res, 200, devices.challenge(b)); } catch (e) { if (e.code === 'device_unknown') fail('device challenge', e); throw e; } }
+            if (r === 'challenge') {
+                let out; try { out = devices.challenge(b); } catch (e) { if (e.code === 'device_unknown') fail('device challenge', e); throw e; }
+                // v0.3: a function nonce also says which key signs this call (none, confirm or approve).
+                if (b.purpose === 'fn') out.key = await fnReg.signKey(devices.get(b.deviceId), b.fn, b.inputs);
+                return send(res, 200, out);
+            }
             try { return send(res, 200, devices.session(b)); } catch (e) { fail('device session', e); }
         }
         // Everything else needs a device token.
@@ -1369,6 +1374,7 @@ async function appApi(req, res, p, method) {
         if (r === 'signout' && method === 'POST') { devices.signOut(who.token); return send(res, 200, { ok: true }); }
         if (r === 'functions' && method === 'GET') return send(res, 200, await fnReg.list(d));
         if (r === 'manifest' && method === 'GET') return send(res, 200, await surfacesLib.manifest(d, surfacesLib.nextSeq()));
+        { const jm = r.match(/^job\/(j[0-9a-f]{10})$/); if (jm && method === 'GET') return send(res, 200, await fnReg.job(d, jm[1], Number(new URL(req.url, 'http://x').searchParams.get('wait')) || 0)); }
         { const om = r.match(/^options\/([\w.:-]{1,160})$/); if (om && method === 'GET') return send(res, 200, await fnReg.options(om[1])); }
         { const fm = r.match(/^fn\/([A-Za-z0-9_.:-]{1,160})$/); if (fm && method === 'POST') { const b = await readJson(req, 64 * 1024); devices.ownerSeen(d.id); return send(res, 200, await fnReg.call(d, fm[1], b)); } }
         { const sm = r.match(/^surface\/(.{1,120})$/); if (sm && method === 'GET') {

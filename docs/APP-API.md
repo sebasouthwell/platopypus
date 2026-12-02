@@ -1,4 +1,4 @@
-# The phone app API (contract v0.2: connecting, functions, surfaces, stream)
+# The phone app API (contract v0.3: connecting, functions, surfaces, stream)
 
 The PlatOpypus iOS app talks to the box through `/api/app/v1/*` and one WebSocket, `/ws/app/v1`. Code:
 `server/lib/devices.js`, `server/lib/functions.js`, `server/lib/surfaces.js`, routes in `server/server.js` (`appApi`, `appSocket`), the Allow page
@@ -21,8 +21,9 @@ in `web/connect.*`.
 
 ## Encodings
 
-Binary values are base64url without padding. Device keys are P-256, X9.63 uncompressed (65 bytes): `sigPub` (device
-key) and optional `approvePub` (biometry-bound). Device signatures are ECDSA P-256 / SHA-256, raw `r‖s` (64 bytes).
+Binary values are base64url without padding. Device keys are P-256, X9.63 uncompressed (65 bytes), three Secure Enclave
+keys: `sigPub` (no flags: sessions only), `confirmPub` (user presence: act.confirm) and optional `approvePub` (biometry:
+approvals). Device signatures are ECDSA P-256 / SHA-256, raw `r‖s` (64 bytes).
 `kxPub` is X25519 (32 bytes). The box has Ed25519 `boxSig` and X25519 `boxKx` (32 bytes each), made once in
 `<state>/devices/box.key`. Fingerprint: the first 8 bytes of SHA-256(boxSig), upper-case hex, as `4F2A91C0-77D1E3A9`.
 `dk` = b64url(SHA-256(sigPub‖kxPub)), raw bytes. PKCE is S256. Times are milliseconds. Signed replies are
@@ -35,8 +36,9 @@ only, no fractions.
 |---|---|
 | `GET /api/app/v1/hello` | `{app:"platopypus", api:1, name, version, signIn:{passkey,password,totp}, boxSig, boxKx, fingerprint}` |
 | `GET /app/connect?state&challenge&dk&name&model` | The Allow page (browser). Allow → `plato://connected?code&state`; Cancel → `plato://connected?error=cancelled&state`. The code works once, for 60 s, with this challenge and dk only. |
-| `POST /api/app/v1/pair/redeem` | `{code, verifier, sigPub, approvePub?, kxPub, name, model, os, appVersion}` → signed `{deviceId, scopes, approveRoot, box:{name, fingerprint, boxSig, boxKx}, ts}`. Scopes: read, act, act.confirm, and approve when approvePub is given. Root approval only if the user turned it on when allowing. |
-| `POST /api/app/v1/challenge` | `{deviceId, purpose:"session"\|"fn", fn?}` → `{nonce, ts}`: 32 bytes, 60 s, once; an fn nonce is bound to that function. |
+| `POST /api/app/v1/pair/redeem` | `{code, verifier, sigPub, confirmPub, approvePub?, kxPub, name, model, os, appVersion}` → signed `{deviceId, scopes, approveRoot, box:{name, fingerprint, boxSig, boxKx}, ts}`. Scopes: read, act, act.confirm, and approve when approvePub is given. Root approval only if the user turned it on when allowing. |
+| `POST /api/app/v1/challenge` | `{deviceId, purpose:"session"\|"fn", fn?, inputs?}` → `{nonce, ts, key?}`: 32 bytes, 60 s, once. An fn nonce is bound to the function and sha256hex(JCS(inputs)); `key` says which key signs the call: `none`, `confirm` or `approve`. |
+| `GET /api/app/v1/job/<id>?wait=25` | A long-running call's `{id, state, text?, result?}`, now or as soon as it changes (at most 25 s). |
 | `POST /api/app/v1/session` | `{deviceId, nonce, ts, sig}`, sig over `plato-session-v1|<deviceId>|<nonce>|<ts>` → `{token, expires}`. `ts` within ±120 s of the box clock. |
 | `GET /api/app/v1/me` | The device and the box (token check). |
 | `POST /api/app/v1/signout` | Drops this token. |
@@ -56,9 +58,10 @@ inputs, result, longRunning?, root?}]}`, only what this device's scopes allow (r
 Inputs: `{name, label, type: string|integer|boolean|enum|text|secret, required, default?, options?:[{value,label}],
 dynamic?, min?, max?, maxLength?, pattern?}`. `GET /api/app/v1/options/<dynamic>` → `{options, ttl}`.
 
-`POST /api/app/v1/fn/<id>` `{inputs}`; `act.confirm` and `approve` add `{nonce, ts, sig}`, nonce from `challenge`
-with `purpose:"fn", fn:<id>`, sig over `plato-fn-v1|<deviceId>|<id>|<sha256 hex of JCS(inputs)>|<nonce>|<ts>` (approve:
-the approvePub key; a deny or decline takes the device key). The box checks every input against the descriptor:
+`POST /api/app/v1/fn/<id>` `{inputs}`; when the challenge says `confirm` or `approve`, add `{nonce, ts, sig}`, nonce
+from `challenge` with `purpose:"fn", fn:<id>, inputs`, sig over
+`plato-fn-v1|<deviceId>|<id>|<sha256 hex of JCS(inputs)>|<nonce>|<ts>` with confirmPub or approvePub (a deny or decline
+takes the confirm key). The box checks every input against the descriptor:
 unknown names, types, choices, ranges, and dynamic values against what the list says now. Result:
 `{ok:true, toast?, surface?, open?, data?}`; a long-running one answers `{ok:true, job:{id,title}}` at once and reports
 on the socket (`event` kind `job`). Every call that changes something is in the audit log.
@@ -76,7 +79,8 @@ root; a group action's `item` comes from the dynamic list `live.<project>.<servi
 `GET /api/app/v1/surface/<name>` for `home`, `approvals`, `live/<project>`, `logs/<service>`:
 `{surface, version, title, back?, data?, body:[Node]}`. `version` = the first 12 hex of SHA-256(JCS(document without
 version)), sent as the ETag; `If-None-Match` gives 304. Every node has an id unique in its surface; nodes whose function
-the device cannot call are left out. `GET /api/app/v1/manifest` → `{box, seq, functions, surfaces:{name: version}}`.
+the device cannot call are left out. `GET /api/app/v1/manifest` → `{box, seq, functions, surfaces:{name: version}, tabs:[{surface, title, icon}]}`. No floats
+anywhere: chart points are integers, progress is an integer percent or null.
 
 On `/ws/app/v1`, box frames carry `seq` (per process): `hello` (with the manifest), `patch` (`from` and `to` are
 versions; RFC 6902 ops into the document at `from`), `surface` (the whole document when smaller), `functions` (new hash),

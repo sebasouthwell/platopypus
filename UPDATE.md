@@ -1131,6 +1131,10 @@ phone's Update button. Mechanism:
   used and warns 5 minutes before an automatic power-off. A box name for the app (More, Security). One error shape
   for the whole app API.
 
+- **2.30.1**: App contract v0.3: a confirm key (user presence) signs confirmed actions and the session key only signs
+  sign-ins (apps paired on 2.29 or 2.30.0 connect again); the challenge says which key signs a call and binds the nonce
+  to its inputs; `job/<id>?wait=` long-polls a long-running call; the manifest lists tabs.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

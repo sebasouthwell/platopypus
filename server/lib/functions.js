@@ -191,7 +191,23 @@ async function checkInputs(f, inputs) {
 }
 
 // ---------- calling ----------
-const jobs = new Map();   // job id → { device, fn, state, at }
+// Which key signs this call (v0.3; the challenge answers it): none, confirm (act.confirm) or approve. Decided from the
+// raw inputs, the same way for the challenge and the call.
+function needKey(f, inputs = {}) {
+    let need = f.scope === 'approve' ? (f.lighterFor?.(inputs) ? 'act.confirm' : 'approve') : f.scope;
+    if (need === 'act' && f.confirmFor?.(inputs.name)) need = 'act.confirm';
+    return need === 'approve' ? 'approve' : need === 'act.confirm' ? 'confirm' : 'none';
+}
+export async function signKey(device, id, inputs) { const f = await find(String(id)); if (!canSee(device, f)) throw fnError(403, 'scope', `This device cannot call ${f.id}.`); return needKey(f, inputs && typeof inputs === 'object' ? inputs : {}); }
+const jobs = new Map();   // job id → { device, fn, title, state, at, text?, result? }
+const waiters = new Map(); // job id → [resolve]
+function jobUpdate(id, patch) { const j = jobs.get(id); if (!j) return; Object.assign(j, patch); for (const w of waiters.get(id) || []) w(); waiters.delete(id); }
+// GET /api/app/v1/job/<id>?wait=25: the job's state now, or as soon as it changes (for Shortcuts, which cannot hold the socket).
+export async function job(device, id, wait = 0) {
+    const j = jobs.get(String(id)); if (!j || j.device !== device.id) throw fnError(404, 'state', 'No such job (they are kept for an hour).');
+    if (j.state === 'running' && wait > 0) await new Promise(r => { const list = waiters.get(id) || []; list.push(r); waiters.set(id, list); setTimeout(r, Math.min(wait, 25) * 1000).unref?.(); });
+    const k = jobs.get(String(id)); return { id, state: k.state, ...(k.text ? { text: k.text } : {}), ...(k.result ? { result: k.result } : {}) };
+}
 let jobEvents = () => {};
 export function onJob(fn) { jobEvents = fn; }
 // POST /api/app/v1/fn/<id> {inputs, nonce?, ts?, sig?}
@@ -200,18 +216,17 @@ export async function call(device, id, body = {}) {
     if (!canSee(device, f)) throw f.root && device.scopes.includes(f.scope) ? fnError(403, 'approve_root_off', 'This device was not allowed to approve root requests (connect it again and turn that on).') : fnError(403, 'scope', `This device cannot call ${f.id} (${f.scope}).`);
     const inputs = body.inputs ?? {};
     const v = await checkInputs(f, inputs);
-    // Signatures: approve needs the approval key, except a deny or decline (device key is enough); act.confirm the device key.
-    let need = f.scope === 'approve' ? (f.lighterFor?.(v) ? 'act.confirm' : 'approve') : f.scope;
-    if (need === 'act' && f.confirmFor?.(v.name)) need = 'act.confirm';
-    if (need === 'act.confirm' || need === 'approve') T.verifyCall(device, f.id, inputs, body, need === 'approve' ? 'approve' : 'sig');
+    // Signatures: approve needs the approval key, except a deny or decline (the confirm key is enough); act.confirm the confirm key.
+    const key = needKey(f, inputs);
+    if (key !== 'none') T.verifyCall(device, f.id, inputs, body, key);
     const t0 = Date.now(); const note = what => audit.record('activity', what, { actor: `device ${device.name}`, id: device.id, via: 'app', what: `${f.id}${Object.keys(v).length ? ` ${JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, f.inputs.find(i => i.name === k)?.type === 'secret' ? '***' : x])) ).slice(0, 160)}` : ''}`, project: f.project });
     const finish = r => { if (f.scope !== 'read') { note('app-call'); cache.at = 0; } return { ok: true, ...(r || {}) }; };
     if (f.longRunning) {
         const job = { id: `j${crypto.randomBytes(5).toString('hex')}`, title: f.title };
-        jobs.set(job.id, { device: device.id, fn: f.id, state: 'running', at: t0 });
+        jobs.set(job.id, { device: device.id, fn: f.id, title: f.title, state: 'running', at: t0 });
         jobEvents(device.id, { kind: 'job', job: job.id, state: 'running', text: f.title });
-        f.run(v).then(r => { jobs.get(job.id).state = 'done'; finish(r); jobEvents(device.id, { kind: 'job', job: job.id, state: 'done', text: r?.toast || 'Done', result: r || null }); },
-            e => { jobs.get(job.id).state = 'failed'; note('app-call-failed'); log('app', `${f.id} failed: ${e.message}`); jobEvents(device.id, { kind: 'job', job: job.id, state: 'failed', text: String(e.message).split('\n').pop().slice(0, 300) }); });
+        f.run(v).then(r => { jobUpdate(job.id, { state: 'done', text: r?.toast || 'Done', result: r || null }); finish(r); jobEvents(device.id, { kind: 'job', job: job.id, state: 'done', text: r?.toast || 'Done', result: r || null }); },
+            e => { jobUpdate(job.id, { state: 'failed', text: String(e.message).split('\n').pop().slice(0, 300) }); note('app-call-failed'); log('app', `${f.id} failed: ${e.message}`); jobEvents(device.id, { kind: 'job', job: job.id, state: 'failed', text: String(e.message).split('\n').pop().slice(0, 300) }); });
         setTimeout(() => jobs.delete(job.id), 3600_000).unref?.();
         return { ok: true, job, toast: `${f.title}…` };
     }
