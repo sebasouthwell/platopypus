@@ -262,6 +262,32 @@ rootSrv.kill(); agentSrv.kill();
     await req(`/api/shells/${cname}`, { method: 'DELETE', cookie });
 }
 
+// ---- the web bridge: the web app's API with the device token, row by row (default deny) ----
+{
+    const W = (path, opts = {}) => req(`/api/app/v1/web${path}`, { token, csrf: false, ...opts });
+    const webSigned = async (method, path, inputs, key, body) => {
+        const c = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'web', fn: `web:${method}:${path.split('?')[0]}`, inputs } })).data; const t = Date.now();
+        const sig = b64(crypto.sign('sha256', Buffer.from(`plato-fn-v1|${id}|web:${method}:${path.split('?')[0]}|${crypto.createHash('sha256').update(D0.canonical(inputs), 'utf8').digest('hex')}|${c.nonce}|${t}`, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }));
+        const r = await fetch(`${BASE}/api/app/v1/web${path}`, { method, headers: { authorization: `Plato ${token}`, 'X-Real-IP': `10.44.0.${++addrN & 255}`, 'X-Plato-Nonce': c.nonce, 'X-Plato-Ts': String(t), 'X-Plato-Sig': sig, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+        let data = null; const text = await r.text(); try { data = JSON.parse(text); } catch { data = text; } return { status: r.status, data, key: c.key };
+    };
+    const sh = await W('/api/shells');
+    check('a listed read works through the bridge, with the version header', sh.status === 200 && Array.isArray(sh.data) && !!sh.headers.get('x-plato-version'));
+    check('an unlisted route is not bridged (404), sign-in routes included', (await W('/api/login')).status === 404 && (await W('/api/security')).status === 404 && (await W('/api/agent/vault', { method: 'POST', body: {} })).status === 404);
+    check('the state folder and /etc are refused at any scope', (await W(`/api/files?path=${encodeURIComponent('/root/.platopypus')}`)).status === 403 && (await W(`/api/files/read?path=${encodeURIComponent('/etc/hostname')}`)).status === 403);
+    check('a key file is refused by name wherever it is', (await W(`/api/files/read?path=${encodeURIComponent('/root/.platopypus/token')}`)).status === 403);
+    check('reading outside the work folders needs a signature', await W(`/api/files?path=${encodeURIComponent('/tmp')}`).then(r => r.status === 403 && ['nonce', 'sig'].includes(r.data.error?.code)));
+    check('signed, the read outside the work folders goes through', (await webSigned('GET', `/api/files?path=${encodeURIComponent('/tmp')}`, { path: '/tmp' }, P.cf)).status === 200);
+    const rootShell = await webSigned('POST', '/api/shells', { name: 'bridge-root', kind: 'shell' }, P.ap, { name: 'bridge-root', kind: 'shell' });
+    check('a plain shell from the bridge is a root shell by default: approve + root, refused without root approval', rootShell.key === 'approve' && rootShell.status === 403 && rootShell.data.error?.code === 'approve_root_off');
+    const agentShell = await webSigned('POST', '/api/shells', { name: 'bridge-agent', kind: 'shell', runAs: 'agent' }, P.cf, { name: 'bridge-agent', kind: 'shell', runAs: 'agent' });
+    check('an agent-user shell from the bridge takes the confirm key and is created by the web handler', agentShell.key === 'confirm' && agentShell.status === 201, JSON.stringify(agentShell.data).slice(0, 120));
+    check('deleting a shell without a signature is refused', (await W('/api/shells/bridge-agent', { method: 'DELETE' })).status === 403);
+    check('signed, it is deleted', (await webSigned('DELETE', '/api/shells/bridge-agent', {}, P.cf)).status === 200);
+    check('secrets need vault.reveal (no device has it yet)', await W('/api/creds?values=1').then(r => r.status === 403 && r.data.error?.code === 'scope') && (await W('/api/creds')).status === 200);
+    check('a cookie on the bridge is refused', (await req('/api/app/v1/web/api/shells', { cookie, csrf: false })).status === 400);
+}
+
 // ---- the box name ----
 await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
 check('the box name set in Security is what hello shows', (await req('/api/app/v1/hello', { csrf: false })).data.name === 'Test box');

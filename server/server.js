@@ -58,6 +58,7 @@ import * as pushLib from './lib/push.js';
 import * as tasks from './lib/tasks.js';
 import * as webpush from './lib/webpush.js';
 import * as chat from './lib/chat.js';
+import * as appweb from './lib/appweb.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -187,6 +188,7 @@ function securityHeaders() {
 }
 
 async function readJson(req, limit = 1024 * 1024) {
+    if (req.preBody !== undefined) { if (req.preBody.length > limit) throw shells.httpError(413, 'Body too large.'); if (!req.preBody.length) return {}; try { return (req.jsonBody = JSON.parse(req.preBody.toString('utf8'))); } catch { throw shells.httpError(400, 'Invalid JSON.'); } }
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {
@@ -236,7 +238,7 @@ function serveFile(res, file, cacheable = false) {
 
 // ---------- routing ----------
 
-const server = http.createServer(async (req, res) => {
+async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
     const method = req.method;
@@ -357,11 +359,11 @@ const server = http.createServer(async (req, res) => {
         // The phone app's API: device tokens only, never cookies (server/lib/devices.js, docs/APP-API.md).
         if (p.startsWith('/api/app/v1/')) return appApi(req, res, p, method);
 
-        // Everything below requires a session, and a device token is not one.
-        if (/^Plato /i.test(String(req.headers.authorization || ''))) return send(res, 401, { error: 'Device tokens work only on /api/app/v1.' });
-        const session = auth.authenticate(req);
+        // Everything below requires a session, and a device token is not one (except through the web bridge, appweb.js).
+        if (!req.appDevice && /^Plato /i.test(String(req.headers.authorization || ''))) return send(res, 401, { error: 'Device tokens work only on /api/app/v1.' });
+        const session = req.appDevice ? { how: `device ${req.appDevice.name}`, device: req.appDevice.id, created: Date.now(), stepUpAt: 0 } : auth.authenticate(req);
         if (!session) return send(res, 401, { error: 'Sign in first.' });
-        if (method !== 'GET') {
+        if (method !== 'GET' && !req.appDevice) {
             if (!auth.originAllowed(req)) return send(res, 403, { error: 'Bad origin.' });
             if (!auth.hasCsrfHeader(req)) return send(res, 403, { error: 'Missing request header.' });
         }
@@ -1266,7 +1268,8 @@ const server = http.createServer(async (req, res) => {
         if (!res.headersSent) send(res, status, { error: err.message || 'Something went wrong.', ...(err.needProfile ? { needProfile: true } : {}), ...(err.needAck ? { needAck: err.needAck } : {}), ...(err.existing ? { existing: err.existing } : {}) });
         else res.end();
     }
-});
+}
+const server = http.createServer(handle);
 
 // ---------- WebSocket terminals ----------
 // Client → server: text frames with JSON {type:"input",data} | {type:"resize",cols,rows} | {type:"ping"}
@@ -1380,6 +1383,7 @@ tasks.setup({ shells, agents: async () => (await agents.status().catch(() => [])
     } });
 tasks.onChange(() => surfacesLib.changed('tasks'));
 chat.setup({ shells });
+appweb.setup({ shells });
 // An agent starts waiting for the owner (a permission or a choice on its screen): tell them, once per prompt.
 { const waiting = new Map();
   activity.onPane((name, text, meta) => {
@@ -1439,6 +1443,7 @@ async function appApi(req, res, p, method) {
                 let out; try { out = devices.challenge(b); } catch (e) { if (e.code === 'device_unknown') fail('device challenge', e); throw e; }
                 // v0.3: a function nonce also says which key signs this call (none, confirm or approve).
                 if (b.purpose === 'fn') out.key = await fnReg.signKey(devices.get(b.deviceId), b.fn, b.inputs);
+                if (b.purpose === 'web') { const mm = String(b.fn).match(/^web:([A-Z]+):(.+)$/); const rl = mm ? appweb.rule(mm[1], mm[2], { query: new URLSearchParams(mm[1] === 'GET' ? b.inputs || {} : {}), body: mm[1] === 'GET' ? {} : b.inputs || {} }) : null; if (!rl) throw E(404, 'fn_unknown', 'Not bridged.'); out.key = appweb.keyOf(rl); }
                 return send(res, 200, out);
             }
             try { return send(res, 200, devices.session(b)); } catch (e) { fail('device session', e); }
@@ -1447,6 +1452,23 @@ async function appApi(req, res, p, method) {
         const who = devices.fromRequest(req);
         if (!who) throw E(401, 'token', 'Sign in with the device key (challenge, then session).');
         const d = who.device;
+        // The web bridge (appweb.js): the web app's own API with this device, row by row.
+        if (r.startsWith('web/')) {
+            const inner = `/${r.slice(4)}`; const u = new URL(req.url, 'http://x');
+            if (!appweb.PATH_RE.test(inner)) throw E(404, 'fn_unknown', 'Not bridged.');
+            const json = /json/i.test(String(req.headers['content-type'] || '')) && method !== 'GET';
+            if (json) { const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 1024 * 1024) throw E(413, 'bad_input', 'Body too large.'); chunks.push(c); } req.preBody = Buffer.concat(chunks); }
+            let body = {}; if (json && req.preBody.length) { try { body = JSON.parse(req.preBody.toString('utf8')); } catch { throw E(400, 'bad_input', 'Invalid JSON.'); } }
+            const rule = appweb.rule(method, inner, { query: u.searchParams, body });
+            if (!rule) throw E(404, 'fn_unknown', `${method} ${inner} is not available from the app.`);
+            if (rule === 'reveal' && !d.scopes.includes('vault.reveal')) throw E(403, 'scope', 'This device cannot reveal secrets (not allowed when it was connected).');
+            if (rule === 'approve' && !d.scopes.includes('approve')) throw E(403, 'scope', 'This device has no approval key.');
+            if (rule === 'approve' && !d.approveRoot) throw E(403, 'approve_root_off', 'That runs as root, and this device was not allowed to approve root requests.');
+            if (appweb.needsBody(rule)) { const sig = { nonce: req.headers['x-plato-nonce'], ts: Number(req.headers['x-plato-ts']), sig: req.headers['x-plato-sig'] }; devices.verifyCall(d, `web:${method}:${inner}`, method === 'GET' ? Object.fromEntries(u.searchParams) : body, sig, appweb.keyOf(rule)); }
+            if (method !== 'GET') { devices.ownerSeen(d.id); audit.record('activity', 'app-web', { actor: `device ${d.name}`, id: d.id, via: 'app', what: `${method} ${inner}` }); }
+            req.url = inner + u.search; req.appDevice = d;
+            return handle(req, res);
+        }
         if (r === 'me' && method === 'GET') return send(res, 200, { deviceId: d.id, name: d.name, scopes: d.scopes, approveRoot: !!d.approveRoot, box: { name: devices.boxName(), ...devices.boxPublic(), version: RUNNING_VERSION } });
         if (r === 'signout' && method === 'POST') { devices.signOut(who.token); return send(res, 200, { ok: true }); }
         if (r === 'push/register' && method === 'POST') return send(res, 200, pushLib.register(d, await readJson(req, 4096)));

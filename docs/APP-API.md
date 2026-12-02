@@ -161,6 +161,20 @@ and prompt changes (checked every 2 s, while followed). Surface `chat/<shell>`. 
 Home's shell rows carry each agent's status line and open `chat/<shell>`. When an agent starts waiting on the owner, the
 alert kind `agent` notifies ("Claude in parle needs you", deep link `shell/<name>`). `shell.new` takes `firstPrompt`.
 
+## The web bridge
+
+`/api/app/v1/web/<path>` runs the web app's own API (`/api/...`) with the device token, so every screen behaves as on the
+website. Default deny: only the rows in `server/lib/appweb.js` pass, each with a scope checked before the handler runs:
+read and act need no signature; confirm and approve need headers `X-Plato-Nonce`, `X-Plato-Ts`, `X-Plato-Sig` from
+`challenge {purpose:"web", fn:"web:<METHOD>:<path>", inputs: <JSON body, or the query for a GET>}`, which answers the
+key (none, confirm, approve). Secrets (shell credentials, values) need `vault.reveal`. Never bridged: sign-in, setup,
+passkeys, password, two-step codes, sessions, /app/connect, OAuth starts, `/api/agent/*`. Files: the state folder, /etc,
+keys and agent logins are refused at any scope; reads outside Projects, Research, Lab, Cases, Jobs and the agent user's
+scratch need confirm. `POST /api/shells` needs approve + root when the shell would run as root (the web's default for a
+plain shell). Rows so far: shells, terminal extras, the new-shell sheet, file listing/read/download/mkdir/upload, home,
+quick actions, one-shots, services, credentials (names), root requests waiting. Responses pass through, with
+X-Plato-Version.
+
 The box name the app shows is set in More, Security (else `PLATO_BOX_NAME`, else the host name); it is display only.
 
 ## Testing

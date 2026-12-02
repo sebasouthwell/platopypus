@@ -143,8 +143,10 @@ const FN_RE = /^[\w.:-]{1,120}$/;
 // purpose fn: the nonce is bound to the function and to sha256hex(JCS(inputs)), so it signs exactly one call.
 export function challenge({ deviceId, purpose = 'session', fn = null, inputs = undefined } = {}) {
     const d = get(String(deviceId || '')); if (!d) throw httpError(401, 'Unknown device: connect it again.', 'device_unknown');
-    if (!['session', 'fn'].includes(purpose)) throw httpError(400, 'purpose is "session" or "fn".');
+    if (!['session', 'fn', 'web'].includes(purpose)) throw httpError(400, 'purpose is "session", "fn" or "web".');
     if (purpose === 'fn' && !FN_RE.test(String(fn || ''))) throw httpError(400, 'Name the function this nonce is for.');
+    // The web bridge: fn is "web:<METHOD>:<path>", inputs the JSON body (or the query, for a GET). Stored as a fn nonce.
+    if (purpose === 'web') { if (!/^web:(GET|POST|PUT|PATCH|DELETE):\/api\/[\w./%:@~-]{1,200}$/.test(String(fn || ''))) throw httpError(400, 'fn: web:<METHOD>:<path>.'); purpose = 'fn'; }
     sweep(); if ([...nonces.values()].filter(n => n.deviceId === d.id).length >= 20) throw httpError(429, 'Too many nonces waiting for this device.');
     const inputsHash = purpose === 'fn' ? crypto.createHash('sha256').update(canonical(inputs ?? {}), 'utf8').digest('hex') : null;
     const nonce = b64(crypto.randomBytes(32)); nonces.set(nonce, { deviceId: d.id, purpose, fn: purpose === 'fn' ? fn : null, inputsHash, exp: Date.now() + NONCE_MS });

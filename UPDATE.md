@@ -1178,6 +1178,11 @@ phone's Update button. Mechanism:
   (`chat.send`, `chat.key`, same rules as `shell.send`). Home shows each agent's status line. "Claude in <folder> needs
   you" notifications when an agent waits for you. `shell.new` can start an agent with its first message.
 
+- **2.35.0**: The web bridge for the phone app (`/api/app/v1/web/...`): the website's own API with the device token,
+  default deny, a scope per route (appweb.js), signatures for anything that ends work or reaches root, secrets behind
+  vault.reveal, protected paths refused. First rows: shells and the terminal extras, the new-shell sheet, files basics,
+  home, quick actions, services. The request handler is now a named function (`handle`) so the bridge runs the same code.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.
