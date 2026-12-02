@@ -1,7 +1,11 @@
 {
   "route": "POST /api/shells (signed: confirm for an agent-user shell)",
-  "status": 409,
+  "status": 201,
   "body": {
-    "error": "A shell with that name already exists."
+    "name": "fx-shell-732b97",
+    "kind": "shell",
+    "cwd": "/home/agent",
+    "created": 1796267832518,
+    "runAs": "agent"
   }
 }

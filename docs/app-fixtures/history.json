@@ -1,23 +1,14 @@
 {
   "route": "GET /api/history",
   "status": 200,
+  "note": "Trimmed to a few clean entries for the fixture; the real list is longer.",
   "body": {
     "commands": [
       "true",
-      "credshare --title \"Detached porthole-q0c0ax\" --secret key=abc-porthole-q0c0ax --port 8099",
-      "credshare --title \"Smoke login\" --user alice --pass \"$(echo cEBzcy1wb3J0aG9sZS1xMGMwYXg= | base64 -d)\" --url https://example.com/login; echo END-$((40+2))-porthole-q0c0ax",
       "echo porthole-q0c0ax",
-      "credshare --title \"Detached porthole-pdhwaf\" --secret key=abc-porthole-pdhwaf --port 8099",
-      "credshare --title \"Smoke login\" --user alice --pass \"$(echo cEBzcy1wb3J0aG9sZS1wZGh3YWY= | base64 -d)\" --url https://example.com/login; echo END-$((40+2))-porthole-pdhwaf",
       "echo porthole-pdhwaf",
-      "credshare --title \"Detached porthole-jjm4o9\" --secret key=abc-porthole-jjm4o9 --port 8099",
-      "credshare --title \"Smoke login\" --user alice --pass \"$(echo cEBzcy1wb3J0aG9sZS1qam00bzk= | base64 -d)\" --url https://example.com/login; echo END-$((40+2))-porthole-jjm4o9",
       "echo porthole-jjm4o9",
-      "credshare --title \"Detached porthole-kg606h\" --secret key=abc-porthole-kg606h --port 8099",
-      "credshare --title \"Smoke login\" --user alice --pass \"$(echo cEBzcy1wb3J0aG9sZS1rZzYwNmg= | base64 -d)\" --url https://example.com/login; echo END-$((40+2))-porthole-kg606h",
       "echo porthole-kg606h",
-      "credshare --title \"Detached porthole-v5ez6a\" --secret key=abc-porthole-v5ez6a --port 8099",
-      "credshare --title \"Smoke login\" --user alice --pass \"$(echo cEBzcy1wb3J0aG9sZS12NWV6NmE= | base64 -d)\" --url https://example.com/login; echo END-$((40+2))-porthole-v5ez6a",
       "echo porthole-v5ez6a"
     ],
     "prompts": []

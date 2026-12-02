@@ -3,8 +3,8 @@
   "status": 200,
   "body": {
     "host": "box",
-    "uptime": 46590.19,
-    "diskFree": 848592863232,
+    "uptime": 46782.83,
+    "diskFree": 848592695296,
     "counts": {
       "shells": 2,
       "links": 0,
@@ -19,13 +19,13 @@
       {
         "name": "agent",
         "path": "home/agent",
-        "modified": 1796267620883,
+        "modified": 1796267832518,
         "shells": [
           {
-            "name": "fx-shell",
+            "name": "fx-shell-732b97",
             "kind": "shell",
             "attached": false,
-            "created": 1796267620883
+            "created": 1796267832518
           }
         ],
         "links": 0,
@@ -35,13 +35,13 @@
       {
         "name": "Projects",
         "path": "Projects",
-        "modified": 1796267620865,
+        "modified": 1796267832500,
         "shells": [
           {
-            "name": "fx-claude",
+            "name": "fx-claude-e5475e",
             "kind": "agent",
             "attached": false,
-            "created": 1796267620865
+            "created": 1796267832500
           }
         ],
         "links": 0,

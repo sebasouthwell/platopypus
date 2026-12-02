@@ -1187,6 +1187,8 @@ phone's Update button. Mechanism:
 
 - **2.35.2**: Web bridge rows for files, git and projects (move, trash, public transfer links, git commit/push/pull/clone, repo and upgrade need confirm; folders holding protected files cannot be zipped, downloaded or shared). GET /api/shells gives each agent shell its status line. docs/app-fixtures: real bridged responses for the app's builders (test/fixtures.mjs regenerates them).
 
+- **2.35.3**: App fixtures fixed: only secret-looking values are redacted (agent and action keys kept), a real 201 for POST /api/shells, a clean history sample.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

@@ -29,8 +29,10 @@ const signed = async (method, p, inputs, body) => { const c = (await j('/api/app
 const W = (p, opts = {}) => j(`/api/app/v1/web${p}`, { token, ...opts });
 
 // ---- redaction: tokens, keys and anything secret-looking; the box's own names ----
-const SECRET_KEYS = /^(token|password|secret|value|values|key|privateKey|cookie|auth|apiKey|ticket)$/i;
+// Field names that hold secrets; ids such as an agent's or an action's "key" are kept (long secret-looking strings are masked anyway).
+const SECRET_KEYS = /^(token|password|passwd|secret|value|values|privateKey|cookie|apiKey|ticket|botToken)$/i;
 const host = (await j('/api/app/v1/hello')).data.name;
+const FX_SHELL = `fx-shell-${crypto.randomBytes(3).toString('hex')}`, FX_CLAUDE = `fx-claude-${crypto.randomBytes(3).toString('hex')}`;
 function redact(v, k = '') {
     if (Array.isArray(v)) return v.map(x => redact(x));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([kk, vv]) => [kk, SECRET_KEYS.test(kk) && typeof vv === 'string' ? '«redacted»' : redact(vv, kk)]));
@@ -40,8 +42,8 @@ function redact(v, k = '') {
 const save = (name, route, r, note = '') => { fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify({ route, status: r.status, ...(note ? { note } : {}), body: redact(r.data) }, null, 2) + '\n'); console.log(`${String(r.status).padEnd(4)} ${name}`); };
 
 // ---- shells to show: an agent (Claude, agent user) and a plain agent-user shell ----
-{ const b = { name: 'fx-claude', kind: 'agent', agent: 'claude', runAs: 'agent', cwd: 'Projects', force: true }; const r = await signed('POST', '/api/shells', b, b); if (r.status !== 201) console.log('agent shell:', r.status, JSON.stringify(r.data).slice(0, 160)); }
-const plain = await signed('POST', '/api/shells', { name: 'fx-shell', kind: 'shell', runAs: 'agent' }, { name: 'fx-shell', kind: 'shell', runAs: 'agent' });
+{ const b = { name: FX_CLAUDE, kind: 'agent', agent: 'claude', runAs: 'agent', cwd: 'Projects', force: true }; const r = await signed('POST', '/api/shells', b, b); if (r.status !== 201) console.log('agent shell:', r.status, JSON.stringify(r.data).slice(0, 160)); }
+const plain = await signed('POST', '/api/shells', { name: FX_SHELL, kind: 'shell', runAs: 'agent' }, { name: FX_SHELL, kind: 'shell', runAs: 'agent' });
 save('post-shells-201', 'POST /api/shells (signed: confirm for an agent-user shell)', plain);
 await new Promise(r => setTimeout(r, 1500));
 
@@ -51,9 +53,9 @@ save('usage', 'GET /api/usage', await W('/api/usage'));
 save('agents', 'GET /api/agents', await W('/api/agents'));
 save('agent-user', 'GET /api/agent-user', await W('/api/agent-user'));
 save('agents-claude-profiles', 'GET /api/agents/claude/profiles', await W('/api/agents/claude/profiles'));
-save('history', 'GET /api/history', await W('/api/history'));
-save('shells-scrollback', 'GET /api/shells/:n/scrollback?lines=3000', await W('/api/shells/fx-shell/scrollback?lines=3000'), 'Plain text (text/plain), the last N lines of the pane; body here is that text.');
-save('shells-mouse', 'GET /api/shells/:n/mouse', await W('/api/shells/fx-shell/mouse'));
+{ const h = await W('/api/history'); const clean = x => !/credshare|base64|PORTHOLE_TOKEN|porthole-test|curl .*token/i.test(typeof x === 'string' ? x : JSON.stringify(x)); if (Array.isArray(h.data)) h.data = h.data.filter(clean).slice(-12); else if (Array.isArray(h.data?.items)) h.data.items = h.data.items.filter(clean).slice(-12); else if (Array.isArray(h.data?.commands)) h.data.commands = h.data.commands.filter(clean).slice(-12); save('history', 'GET /api/history', h, 'Trimmed to a few clean entries for the fixture; the real list is longer.'); }
+save('shells-scrollback', 'GET /api/shells/:n/scrollback?lines=3000', await W(`/api/shells/${FX_SHELL}/scrollback?lines=3000`), 'Plain text (text/plain), the last N lines of the pane; body here is that text.');
+save('shells-mouse', 'GET /api/shells/:n/mouse', await W(`/api/shells/${FX_SHELL}/mouse`));
 save('files-projects', 'GET /api/files?path=Projects', await W(`/api/files?path=${encodeURIComponent('Projects')}`));
 save('projects-profile', 'GET /api/projects/profile?path=Projects', await W(`/api/projects/profile?path=${encodeURIComponent('Projects')}`));
 // the two refusals POST /api/shells can give (shapes from the server, values illustrative)
@@ -65,6 +67,6 @@ save('home', 'GET /api/home', await W('/api/home'));
 save('quick', 'GET /api/quick', await W('/api/quick'));
 
 // cleanup
-for (const nm of ['fx-claude', 'fx-shell']) await j(`/api/shells/${nm}`, { method: 'DELETE' });
+for (const nm of [FX_CLAUDE, FX_SHELL]) await j(`/api/shells/${nm}`, { method: 'DELETE' });
 await j(`/api/devices/${id}`, { method: 'DELETE' });
 console.log(`\nwritten to ${OUT}`);

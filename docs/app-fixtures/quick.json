@@ -7,7 +7,7 @@
       {
         "kind": "action",
         "project": "smoke-count",
-        "key": "«redacted»",
+        "key": "web",
         "action": "Who am I",
         "group": null,
         "item": null,
@@ -18,7 +18,7 @@
       {
         "kind": "action",
         "project": "smoke-count",
-        "key": "«redacted»",
+        "key": "web",
         "action": "Bump restart",
         "group": null,
         "item": null,

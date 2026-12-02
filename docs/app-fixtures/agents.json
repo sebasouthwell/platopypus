@@ -3,7 +3,7 @@
   "status": 200,
   "body": [
     {
-      "key": "«redacted»",
+      "key": "claude",
       "title": "Claude Code",
       "vendor": "Anthropic",
       "blurb": "Deep terminal harness; Remote Control to the Claude app.",
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "key": "«redacted»",
+      "key": "codex",
       "title": "Codex CLI",
       "vendor": "OpenAI",
       "blurb": "OpenAI's coding agent; sandboxed by default.",
@@ -52,7 +52,7 @@
       ]
     },
     {
-      "key": "«redacted»",
+      "key": "antigravity",
       "title": "Antigravity CLI",
       "vendor": "Google",
       "blurb": "Google's terminal agent (successor to Gemini CLI, June 2026).",
@@ -73,7 +73,7 @@
       ]
     },
     {
-      "key": "«redacted»",
+      "key": "cline",
       "title": "Cline",
       "vendor": "Ollama (your server)",
       "blurb": "Open-source coding agent, running on an Ollama server you choose.",

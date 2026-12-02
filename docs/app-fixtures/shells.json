@@ -4,7 +4,7 @@
   "note": "Agent shells have agent (claude|codex|cline|antigravity) and status {state: working|waiting|idle, text}; plain shells have agent: null and no status. Agent rows open chat/<name>, plain rows the terminal.",
   "body": [
     {
-      "name": "fx-shell",
+      "name": "fx-shell-732b97",
       "kind": "shell",
       "agent": null,
       "yolo": false,
@@ -15,14 +15,14 @@
       "session": null,
       "security": null,
       "cwd": "/home/agent",
-      "created": 1796267620883,
+      "created": 1796267832518,
       "attached": false,
       "preview": [
         "agent@box:~$"
       ]
     },
     {
-      "name": "fx-claude",
+      "name": "fx-claude-e5475e",
       "kind": "agent",
       "agent": "claude",
       "yolo": false,
@@ -33,12 +33,12 @@
       "session": null,
       "security": null,
       "cwd": "/Projects",
-      "created": 1796267620865,
+      "created": 1796267832500,
       "attached": false,
       "preview": [
-        "❯ Try \"write a test for <filepath>\"",
+        "❯ Try \"refactor <filepath>\"",
         "────────────────────────────────────────────────────────────────────────────────────────────────────",
-        "  ⏵⏵ auto mode on (shift+tab to cycle)                      ✔ Update installed · Restart to update"
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents                           ◐ medium · /effort"
       ],
       "status": {
         "state": "idle",
