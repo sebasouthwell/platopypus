@@ -286,6 +286,13 @@ rootSrv.kill(); agentSrv.kill();
     check('signed, it is deleted', (await webSigned('DELETE', '/api/shells/bridge-agent', {}, P.cf)).status === 200);
     check('secrets need vault.reveal (no device has it yet)', await W('/api/creds?values=1').then(r => r.status === 403 && r.data.error?.code === 'scope') && (await W('/api/creds')).status === 200);
     check('a cookie on the bridge is refused', (await req('/api/app/v1/web/api/shells', { cookie, csrf: false })).status === 400);
+    // build order 3: services
+    const key = async (method, path, inputs) => (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'web', fn: `web:${method}:${path}`, inputs } })).data.key;
+    check('services lists read through the bridge', (await W('/api/servers')).status === 200 && (await W('/api/live')).status === 200 && (await W('/api/tunnels')).status === 200 && (await W('/api/docker')).status !== 404);
+    check('running a command as a server is a root decision', await key('POST', '/api/servers/run', { name: 'x', cmd: ['true'] }) === 'approve' && (await webSigned('POST', '/api/servers/run', { name: 'x', cmd: ['true'] }, P.ap, { name: 'x', cmd: ['true'] })).data.error?.code === 'approve_root_off');
+    check('docker run, compose up and app installs are root decisions', await key('POST', '/api/docker/run', {}) === 'approve' && await key('POST', '/api/docker/compose/x/up', {}) === 'approve' && await key('POST', '/api/docker/apps/x', {}) === 'approve');
+    check('a tunnel to a free port takes the confirm key; closing one too', await key('POST', '/api/tunnels', { port: 8991 }) === 'confirm' && await key('DELETE', '/api/tunnels/8991', {}) === 'confirm');
+    check('code-server passwords are secrets', await W('/api/codeserver/password', { method: 'POST', body: {} }).then(r => r.status === 403 && r.data.error?.code === 'scope'));
 }
 
 // ---- the box name ----

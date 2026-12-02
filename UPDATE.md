@@ -1183,6 +1183,8 @@ phone's Update button. Mechanism:
   vault.reveal, protected paths refused. First rows: shells and the terminal extras, the new-shell sheet, files basics,
   home, quick actions, services. The request handler is now a named function (`handle`) so the bridge runs the same code.
 
+- **2.35.1**: Web bridge rows for services: servers, live services, tunnels, hostnames, Docker, code-server and .platorun. Anything that runs as root (a given command, root servers or live services, docker run, compose up, app installs, tunnels to root-held ports) needs approve + root; stops, deletes and exposures need confirm; passwords and credentials need vault.reveal.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

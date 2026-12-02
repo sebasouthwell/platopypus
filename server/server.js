@@ -1443,7 +1443,7 @@ async function appApi(req, res, p, method) {
                 let out; try { out = devices.challenge(b); } catch (e) { if (e.code === 'device_unknown') fail('device challenge', e); throw e; }
                 // v0.3: a function nonce also says which key signs this call (none, confirm or approve).
                 if (b.purpose === 'fn') out.key = await fnReg.signKey(devices.get(b.deviceId), b.fn, b.inputs);
-                if (b.purpose === 'web') { const mm = String(b.fn).match(/^web:([A-Z]+):(.+)$/); const rl = mm ? appweb.rule(mm[1], mm[2], { query: new URLSearchParams(mm[1] === 'GET' ? b.inputs || {} : {}), body: mm[1] === 'GET' ? {} : b.inputs || {} }) : null; if (!rl) throw E(404, 'fn_unknown', 'Not bridged.'); out.key = appweb.keyOf(rl); }
+                if (b.purpose === 'web') { const mm = String(b.fn).match(/^web:([A-Z]+):(.+)$/); const rl = mm ? await appweb.rule(mm[1], mm[2], { query: new URLSearchParams(mm[1] === 'GET' ? b.inputs || {} : {}), body: mm[1] === 'GET' ? {} : b.inputs || {} }) : null; if (!rl) throw E(404, 'fn_unknown', 'Not bridged.'); out.key = appweb.keyOf(rl); }
                 return send(res, 200, out);
             }
             try { return send(res, 200, devices.session(b)); } catch (e) { fail('device session', e); }
@@ -1459,7 +1459,7 @@ async function appApi(req, res, p, method) {
             const json = /json/i.test(String(req.headers['content-type'] || '')) && method !== 'GET';
             if (json) { const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 1024 * 1024) throw E(413, 'bad_input', 'Body too large.'); chunks.push(c); } req.preBody = Buffer.concat(chunks); }
             let body = {}; if (json && req.preBody.length) { try { body = JSON.parse(req.preBody.toString('utf8')); } catch { throw E(400, 'bad_input', 'Invalid JSON.'); } }
-            const rule = appweb.rule(method, inner, { query: u.searchParams, body });
+            const rule = await appweb.rule(method, inner, { query: u.searchParams, body });
             if (!rule) throw E(404, 'fn_unknown', `${method} ${inner} is not available from the app.`);
             if (rule === 'reveal' && !d.scopes.includes('vault.reveal')) throw E(403, 'scope', 'This device cannot reveal secrets (not allowed when it was connected).');
             if (rule === 'approve' && !d.scopes.includes('approve')) throw E(403, 'scope', 'This device has no approval key.');

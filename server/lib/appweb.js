@@ -12,6 +12,9 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as agentUser from './agentuser.js';
 import * as files from './files.js';
+import * as services from './services.js';
+import * as live from './live.js';
+import * as portholerun from './portholerun.js';
 
 function httpError(status, code, message) { const e = new Error(message); e.status = status; e.code = code; return e; }
 let shellsMod = null;
@@ -41,7 +44,12 @@ function newShellRule({ body }) {
     return runAs === 'root' ? 'approve' : 'confirm';
 }
 
-// ---------- the allow-list (build order 1: shells, 2: home) ----------
+// ---------- services: what runs as root ----------
+const svcRoot = async slug => { const s = (await services.list().catch(() => [])).find(x => x.slug === slug); return !s || !s.runAs || s.runAs === 'root'; };
+const liveRoot = async (project, key) => { const p = (await live.list().catch(() => [])).find(x => x.project === decodeURIComponent(project)); const s = p?.services.find(x => x.key === key); return !!(s && (s.wantsRoot || s.runAs === 'root')); };
+function portUids(port) { const hex = Number(port).toString(16).toUpperCase().padStart(4, '0'); const u = new Set(); for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) { let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch { continue; } for (const l of t.split('\n').slice(1)) { const c = l.trim().split(/\s+/); if (c.length > 7 && c[3] === '0A' && c[1].endsWith(`:${hex}`)) u.add(Number(c[7])); } } return [...u]; }
+
+// ---------- the allow-list (build order 1: shells, 2: home, 3: services) ----------
 const S = '([^/]{1,80})';
 const ROWS = [
     // 1. Shells
@@ -77,12 +85,59 @@ const ROWS = [
     ['GET', /^\/api\/services$/, 'read'],
     ['GET', /^\/api\/creds$/, ({ query }) => (query.get('values') === '1' ? 'reveal' : 'read')],
     ['GET', /^\/api\/elevate\/pending$/, 'read'],
+    // 3. Services
+    ['GET', /^\/api\/servers$/, 'read'],
+    ['GET', /^\/api\/servers\/[a-z0-9-]{1,40}\/logs$/, 'read'],
+    ['POST', /^\/api\/servers\/run$/, 'approve'],                                   // runs a command it is given, as root
+    ['POST', /^\/api\/servers$/, 'confirm'],
+    ['POST', /^\/api\/servers\/([a-z0-9-]{1,40})\/(start|restart)$/, async ({ m }) => (await svcRoot(m[1]) ? 'approve' : 'confirm')],
+    ['POST', /^\/api\/servers\/[a-z0-9-]{1,40}\/stop$/, 'confirm'],
+    ['DELETE', /^\/api\/servers\/[a-z0-9-]{1,40}$/, 'confirm'],
+    ['GET', /^\/api\/live$/, 'read'],
+    ['GET', /^\/api\/live\/check$/, 'read'],
+    ['GET', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/logs$/, 'read'],
+    ['GET', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/groups\/\d{1,3}$/, 'read'],
+    ['POST', /^\/api\/live\/([^/]{1,80})\/([a-z0-9-]{1,31})\/(start|restart)$/, async ({ m }) => (await liveRoot(m[1], m[2]) ? 'approve' : 'confirm')],
+    ['POST', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/(stop|hostname|pull)$/, 'confirm'],
+    ['POST', /^\/api\/live\/([^/]{1,80})\/([a-z0-9-]{1,31})\/(actions\/\d{1,3}|groups\/\d{1,3}\/actions\/\d{1,3})$/, async ({ m }) => (await liveRoot(m[1], m[2]) ? 'approve' : 'confirm')],
+    ['POST', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/root$/, 'approve'],          // approving a service's root run
+    ['DELETE', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/root$/, 'confirm'],
+    ['POST', /^\/api\/live\/[^/]{1,80}\/[a-z0-9-]{1,31}\/credentials\/\d{1,3}$/, 'reveal'],
+    ['GET', /^\/api\/tunnels$/, 'read'],
+    ['POST', /^\/api\/tunnels$/, ({ body }) => (portUids(body?.port).includes(0) ? 'approve' : 'confirm')],   // exposing a root service is a root decision
+    ['DELETE', /^\/api\/tunnels\/\d{1,5}$/, 'confirm'],
+    ['POST', /^\/api\/tunnels\/\d{1,5}\/extend$/, 'act'],
+    ['GET', /^\/api\/zoned$/, 'read'],
+    ['GET', /^\/api\/zoned\/prereq$/, 'read'],
+    ['POST', /^\/api\/zoned(\/repoint)?$/, 'confirm'],
+    ['DELETE', /^\/api\/zoned\/[a-z0-9-]{1,50}$/, 'confirm'],
+    // Docker is root-equivalent: starting containers from images or compose files needs approve + root.
+    ['GET', /^\/api\/docker$/, 'read'],
+    ['GET', /^\/api\/docker\/apps$/, 'read'],
+    ['GET', /^\/api\/docker\/logo$/, 'read'],
+    ['GET', /^\/api\/docker\/containers\/[^/]{1,128}\/logs$/, 'read'],
+    ['POST', /^\/api\/docker\/inspect$/, 'act'],
+    ['POST', /^\/api\/docker\/run$/, 'approve'],
+    ['POST', /^\/api\/docker\/apps\/[a-z0-9-]+$/, 'approve'],
+    ['POST', /^\/api\/docker\/compose\/[^/]{1,128}\/up$/, 'approve'],
+    ['POST', /^\/api\/docker\/compose\/[^/]{1,128}\/(down|restart|pull)$/, 'confirm'],
+    ['POST', /^\/api\/docker\/containers\/[^/]{1,128}\/(start|stop|restart|remove)$/, 'confirm'],
+    ['GET', /^\/api\/codeserver$/, 'read'],
+    ['POST', /^\/api\/codeserver\/(start|stop|share|project\/start)$/, 'confirm'],
+    ['DELETE', /^\/api\/codeserver\/share$/, 'confirm'],
+    ['POST', /^\/api\/codeserver\/project\/[a-z0-9_.-]+\/(stop|share|unshare)$/, 'confirm'],
+    ['DELETE', /^\/api\/codeserver\/project\/[a-z0-9_.-]+\/share$/, 'confirm'],
+    ['POST', /^\/api\/codeserver\/(password|password\/rotate)$/, 'reveal'],
+    ['POST', /^\/api\/codeserver\/project\/[a-z0-9_.-]+\/password$/, 'reveal'],
+    ['GET', /^\/api\/portholerun$/, 'read'],
+    ['POST', /^\/api\/portholerun\/run$/, async ({ body }) => { try { const pl = await portholerun.plan(String(body?.abs || '')); return pl.runAs === 'service' || pl.runAs === 'agent' ? 'confirm' : 'approve'; } catch { return 'approve'; } }],
+    ['POST', /^\/api\/portholerun\/stop$/, 'confirm'],
 ];
 // rule for a request, or null (not bridged). ctx: { query: URLSearchParams, body }
-export function rule(method, p, ctx) {
+export async function rule(method, p, ctx) {
     for (const [m, re, r] of ROWS) {
         if (m !== method) continue; const mm = p.match(re); if (!mm) continue;
-        return typeof r === 'function' ? r({ ...ctx, m: mm }) : r;
+        return typeof r === 'function' ? await r({ ...ctx, m: mm }) : r;
     }
     return null;
 }
