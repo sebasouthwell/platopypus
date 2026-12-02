@@ -248,6 +248,20 @@ rootSrv.kill(); agentSrv.kill();
     check('push unregisters', await req('/api/app/v1/push/unregister', { method: 'POST', token, csrf: false, body: {} }).then(r => r.status === 200));
 }
 
+// ---- agent chat: send to a shell, read the conversation back (screen fallback for a plain shell) ----
+{
+    const sn = await signedCall('shell.new', { agent: 'shell' }, P.cf); const cname = sn.data?.open?.replace(/^shell\//, '');
+    check('chat.send needs a signature like shell.send (confirm for an agent-user shell)', await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'chat.send', inputs: { shell: cname, text: 'echo chat-hello-$((6*7))' } } }).then(r => r.data.key === 'confirm'));
+    const sent = await signedCall('chat.send', { shell: cname, text: 'echo chat-hello-$((6*7))' }, P.cf);
+    await new Promise(r => setTimeout(r, 1200));
+    const ch = await req(`/api/app/v1/chat/${cname}`, { token, csrf: false });
+    check('the chat for a plain shell falls back to the screen, and shows what was sent', sent.status === 200 && ch.status === 200 && ch.data.source === 'screen' && /chat-hello-42/.test(ch.data.items[0]?.text || ''), ch.data.items?.[0]?.text?.slice(-80));
+    const cs = await req(`/api/app/v1/surface/chat/${cname}`, { token, csrf: false });
+    check('the chat surface has the conversation and a send form', cs.status === 200 && cs.data.body.some(n => n.id === 'chat.items') && cs.data.body.some(n => n.id === 'chat.send' && n.fn === 'chat.send'));
+    check('chat.key accepts only the known keys', await signedCall('chat.key', { shell: cname, key: 'rm' }, P.cf).then(r => r.status === 400 && r.data.error?.field === 'key'));
+    await req(`/api/shells/${cname}`, { method: 'DELETE', cookie });
+}
+
 // ---- the box name ----
 await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
 check('the box name set in Security is what hello shows', (await req('/api/app/v1/hello', { csrf: false })).data.name === 'Test box');

@@ -18,6 +18,7 @@ import * as live from './live.js';
 import * as elevate from './elevate.js';
 import * as handoff from './handoff.js';
 import * as tasks from './tasks.js';
+import * as chat from './chat.js';
 
 function httpError(status, code, message) { const e = new Error(message); e.status = status; e.code = code; return e; }
 let shellsMod = null, boxTitle = () => 'Box';
@@ -52,7 +53,7 @@ async function home(c) {
     // Shells
     const shells = await shellList();
     const working = new Set(st.working);
-    const srows = shells.filter(s => !/^(ho-|sc-|oneshot)/.test(s.name)).slice(0, 15).map(s => ({ title: path.basename(s.cwd || '') || s.name, subtitle: `${s.agent ? s.agent[0].toUpperCase() + s.agent.slice(1) : 'Shell'} · ${working.has(s.name) ? 'working' : 'idle'}`, icon: 'terminal', state: working.has(s.name) ? 'working' : 'idle', open: `shell/${s.name}` }));
+    const srows = shells.filter(s => !/^(ho-|sc-|oneshot)/.test(s.name)).slice(0, 15).map(s => { const line = s.agent ? chat.statusLine(s.name, { working: working.has(s.name), screen: activity.paneText(s.name) }) : { state: 'idle', text: 'Shell' }; return { title: path.basename(s.cwd || '') || s.name, subtitle: `${s.agent ? s.agent[0].toUpperCase() + s.agent.slice(1) : 'Shell'} · ${line.text}`, icon: s.agent ? 'bubble.left.and.text.bubble.right' : 'terminal', state: line.state, open: s.agent ? `chat/${s.name}` : `shell/${s.name}` }; });
     if (srows.length) body.push({ id: 'home.shells', type: 'section', label: 'Shells', body: [{ id: 'home.shells.list', type: 'list', rows: srows }] });
     // Services: live projects first, then other servers
     const rows = [];
@@ -129,11 +130,21 @@ function taskSurface(c, id) {
     body.push({ id: 'task.details', type: 'keyValue', rows: [{ k: 'Started', v: ago(t.created) }, { k: 'Budget', v: `${Math.round(t.budgetMs / 60000)} min` }, ...(t.keepUntil ? [{ k: 'Kept until', v: ago(t.keepUntil) }] : []), { k: 'From', v: t.from }] });
     return { surface: `task/${t.id}`, title: t.title, back: 'home', body };
 }
-export const NAME_RE = /^(home|approvals|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80}|task\/t_[a-z0-9]{6,12})$/;
+async function chatSurface(c, name) {
+    let ch; try { ch = await chat.get(name, { limit: 30, working: ((await activityNow())?.working || []).includes(name) }); } catch { throw httpError(404, 'surface_unknown', `No shell ${name}.`); }
+    const body = [{ id: 'chat.status', type: 'status', state: ch.state === 'waiting' ? 'waiting' : ch.state, label: ch.state === 'waiting' ? 'Waiting for you' : ch.state === 'working' ? 'Working' : 'Idle', detail: `${ch.agent} · ${ch.runAs === 'agent' ? 'agent user' : 'root'}` }];
+    const nodes = ch.items.map(it => it.kind === 'user' ? { id: `m.${it.id}`, type: 'text', text: clip(it.text, 2000) } : it.kind === 'assistant' ? { id: `m.${it.id}`, type: 'markdown', md: clip(it.text, 6000) } : it.kind === 'tool' ? { id: `m.${it.id}`, type: 'text', style: 'footnote', text: `${it.status === 'error' ? '✗' : it.status === 'running' ? '…' : '✓'} ${it.summary}${it.added || it.removed ? ` +${it.added || 0} −${it.removed || 0}` : ''}` } : { id: `m.${it.id}`, type: 'text', style: 'mono', text: clip(it.text, 6000) });
+    body.push({ id: 'chat.items', type: 'section', label: 'Conversation', body: nodes.length ? nodes : [{ id: 'chat.empty', type: 'empty', text: 'Nothing yet.' }] });
+    if (ch.prompt && c.can('chat.key')) body.push({ id: 'chat.prompt', type: 'card', title: ch.prompt.text || 'The agent asks', body: ch.prompt.options.map(o => ({ id: `chat.key.${o.key}`, type: 'button', fn: 'chat.key', title: `${o.key === 'esc' ? '' : `${o.key}. `}${o.label}`, inputs: { shell: name, key: o.key } })) });
+    if (c.can('chat.send')) body.push({ id: 'chat.send', type: 'form', fn: 'chat.send', submit: 'Send', fields: [{ name: 'text', label: 'Message', type: 'text', required: true }], inputs: { shell: name } });
+    return { surface: `chat/${name}`, title: path.basename(shellsMod?.shellMeta(name)?.cwd || '') || name, back: 'home', body };
+}
+const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+export const NAME_RE = /^(home|approvals|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80}|task\/t_[a-z0-9]{6,12}|chat\/[\w.-]{1,80})$/;
 export async function build(device, name) {
     if (!NAME_RE.test(String(name))) throw httpError(404, 'surface_unknown', `No surface ${String(name).slice(0, 80)}.`);
     const c = await ctx(device);
-    const doc = name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : name.startsWith('task/') ? taskSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
+    const doc = name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : name.startsWith('task/') ? taskSurface(c, name.slice(5)) : name.startsWith('chat/') ? await chatSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
     return { ...doc, version: versionOf(doc) };
 }
 export async function manifest(device, seq) {
@@ -213,6 +224,30 @@ export function message(s, m) {
     if (m.t === 'unsub' && Array.isArray(m.logs)) for (const src of m.logs) s.logs.delete(String(src));
     if (s.logs.size) startLogs();
 }
+const follows = new Map();   // socket → Map(shell → { lastPrompt })
+export function followChat(device, shell) { for (const s of socks) if (s.device.id === device.id) { if (!follows.has(s)) follows.set(s, new Map()); const m = follows.get(s); m.set(shell, m.get(shell) || { lastPrompt: null }); while (m.size > 6) m.delete(m.keys().next().value); } startChats(); }
+let chatTimer = null;
+function startChats() {
+    if (chatTimer) return;
+    chatTimer = setInterval(async () => {
+        for (const [s, m] of [...follows]) { if (!socks.has(s)) follows.delete(s); }
+        if (!follows.size) { clearInterval(chatTimer); chatTimer = null; return; }
+        const shells = new Set([...follows.values()].flatMap(m => [...m.keys()]));
+        for (const name of shells) {
+            const r = chat.read(name); if (!r) continue;
+            let screen = ''; try { screen = shellsMod ? String(await shellsMod.tmux('capture-pane', '-p', '-t', `${name}:`, '-S', '-40')) : ''; } catch { /* gone */ }
+            const prompt = chat.detectPrompt(screen); const pkey = prompt ? JSON.stringify(prompt) : null;
+            const items = r.changed.slice(-50).map(({ toolId, result, ...x }) => x);
+            for (const [s, m] of follows) {
+                const f = m.get(name); if (!f) continue;
+                const extra = pkey !== f.lastPrompt ? [prompt ? { id: `prompt.${Date.now()}`, at: Date.now(), kind: 'prompt', ...prompt } : { id: `status.${Date.now()}`, at: Date.now(), kind: 'status', state: 'working', text: 'Answered' }] : [];
+                f.lastPrompt = pkey;
+                if (items.length || extra.length) sendTo(s, { t: 'event', kind: 'chat', shell: name, items: [...items, ...extra] });
+            }
+        }
+    }, 2000);
+    chatTimer.unref?.();
+}
 export function event(deviceId, ev) { for (const s of socks) if (!deviceId || s.device.id === deviceId) sendTo(s, { t: 'event', ...ev }); }
 
 // Which surfaces a change touches.
@@ -220,6 +255,7 @@ function touches(name, topics) {
     if (topics.has('any') || name === 'home') return true;
     if (name === 'approvals') return topics.has('approvals');
     if (name.startsWith('task/')) return topics.has('tasks');
+    if (name.startsWith('chat/')) return topics.has('chat');
     return topics.has('services');   // live/<project>, logs/<service>
 }
 // What a request changed, from its path (server.js: every successful non-GET request).

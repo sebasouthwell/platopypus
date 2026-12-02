@@ -148,6 +148,19 @@ this device, 24 h), surface `task/<id>`, `task.reply {id, text}` (act.confirm), 
 `task.stop {id}`, `task.delete {id}` (act.confirm). Asking, stuck and done send notifications (alert kind `task`). The
 web page uses `/api/tasks` (same engine).
 
+## Agent chat
+
+`GET /api/app/v1/chat/<shell>?before=<cursor>` → `{shell, agent, runAs, source: claude|codex|screen, state:
+working|waiting|idle, prompt?, items, cursor}`, read from the agent's own session log (Claude Code's transcript, Codex's
+rollout log; other agents: the screen as one `terminal` item), incrementally by file size. Items: `user`, `assistant`
+(markdown), `tool` `{name, summary, status: ok|error|running, added?, removed?, detail?}`, `prompt` `{text, options:[{key,
+label}]}` (a permission or choice on screen), `status`, `terminal`. `GET …/chat/<shell>/tool/<id>` gives a tool call's
+detail and result. Fetching a chat follows it: the socket gets `{t:"event", kind:"chat", shell, items}` with new items
+and prompt changes (checked every 2 s, while followed). Surface `chat/<shell>`. `chat.send {shell, text}` and
+`chat.key {shell, key: 1–9|esc|ctrl-c|enter}`: act.confirm for an agent-user shell, approve + root for a root one.
+Home's shell rows carry each agent's status line and open `chat/<shell>`. When an agent starts waiting on the owner, the
+alert kind `agent` notifies ("Claude in parle needs you", deep link `shell/<name>`). `shell.new` takes `firstPrompt`.
+
 The box name the app shows is set in More, Security (else `PLATO_BOX_NAME`, else the host name); it is display only.
 
 ## Testing

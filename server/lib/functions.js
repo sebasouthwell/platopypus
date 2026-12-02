@@ -29,6 +29,7 @@ import { available as agentUserAvailable } from './agentuser.js';
 import { safePattern } from './live.js';
 import { agentWarning as memoryWarning } from './oomguard.js';
 import * as tasks from './tasks.js';
+import * as chat from './chat.js';
 import * as alerts from './alerts.js';
 import { log } from './log.js';
 
@@ -109,14 +110,14 @@ async function builtins() {
         })),
         { id: 'svc.logs', title: 'Service logs', icon: 'doc.plaintext', source: 'box', scope: 'read', result: 'surface', inputs: [I('name', 'Service', 'enum', { dynamic: 'svc.list' })], run: async ({ name }) => ({ surface: `logs/${name}` }) },
         { id: 'shell.new', title: 'New shell', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open',
-            inputs: [I('agent', 'Agent', 'enum', { required: false, options: [{ value: 'shell', label: 'Plain shell' }, ...agents.map(a => ({ value: a.key, label: a.title }))], default: agents[0]?.key || 'shell' }), I('folder', 'Folder', 'enum', { required: false, dynamic: 'shell.folders', default: '' }), I('scratch', 'Throwaway folder', 'boolean', { required: false, default: false }), I('force', 'Start even if memory is low', 'boolean', { required: false, default: false })],
-            run: async ({ agent = 'shell', folder = '', scratch = false, force = false }) => {
+            inputs: [I('agent', 'Agent', 'enum', { required: false, options: [{ value: 'shell', label: 'Plain shell' }, ...agents.map(a => ({ value: a.key, label: a.title }))], default: agents[0]?.key || 'shell' }), I('folder', 'Folder', 'enum', { required: false, dynamic: 'shell.folders', default: '' }), I('scratch', 'Throwaway folder', 'boolean', { required: false, default: false }), I('force', 'Start even if memory is low', 'boolean', { required: false, default: false }), I('firstPrompt', 'First message (agents)', 'text', { required: false, maxLength: 20000 })],
+            run: async ({ agent = 'shell', folder = '', scratch = false, force = false, firstPrompt = '' }) => {
                 if (agent !== 'shell' && !force) { const w = memoryWarning(); if (w) throw fnError(409, 'low_memory', w.message, 'force'); }
                 if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.');
                 // Never a root shell from the app: always the agent user, plain shells included.
                 if (!agentUserAvailable()) throw fnError(409, 'state', 'This box has no agent user, so the app cannot start shells (they would run as root). Set it up on the AI agents page.');
                 const name = `app-${Date.now().toString(36)}`;
-                await shellsMod.create({ name, kind: agent === 'shell' ? 'shell' : 'agent', cwd: scratch ? '' : folder, scratch: scratch === true, runAs: 'agent', ...(agent !== 'shell' ? { agent } : {}) });
+                await shellsMod.create({ name, kind: agent === 'shell' ? 'shell' : 'agent', cwd: scratch ? '' : folder, scratch: scratch === true, runAs: 'agent', ...(agent !== 'shell' ? { agent, ...(firstPrompt ? { firstPrompt: String(firstPrompt) } : {}) } : {}) });
                 if (shellsMod.shellMeta(name)?.runAs !== 'agent') { try { await shellsMod.kill(name); } catch { /* gone */ } throw fnError(500, 'failed', 'The shell did not start as the agent user, so it was closed.'); }
                 return { toast: `Shell ${name} started`, open: `shell/${name}` };
             } },
@@ -142,6 +143,13 @@ async function builtins() {
         { id: 'task.extend', title: 'Give a task more time', icon: 'clock.arrow.circlepath', source: 'box', scope: 'act', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 }), I('minutes', 'Minutes', 'integer', { required: false, default: 15, min: 5, max: 120 })], run: async ({ id, minutes = 15 }) => { const t = await tasks.extend(id, minutes); return { toast: t.status === 'working' || t.status === 'asking' ? `${minutes} more minutes` : 'Kept 24 hours longer' }; } },
         { id: 'task.stop', title: 'Stop a task', icon: 'stop.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.stop(id); return { toast: 'Stopped' }; } },
         { id: 'task.delete', title: 'Delete a task and its files', icon: 'trash', source: 'box', scope: 'act.confirm', destructive: true, confirm: 'Delete this task, its folder, servers and links?', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.remove(id); return { toast: 'Deleted' }; } },
+        // Agent chat: type a message, or answer the agent's prompt; confirm for an agent-user shell, approve + root for a root one.
+        { id: 'chat.send', title: 'Message an agent', icon: 'bubble.left', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+            inputs: [I('shell', 'Agent', 'enum', { dynamic: 'shell.list' }), I('text', 'Message', 'text', { maxLength: 8000 })],
+            run: async ({ shell, text }) => { await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: 'Sent' }; } },
+        { id: 'chat.key', title: 'Answer an agent\'s prompt', icon: 'checkmark.bubble', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+            inputs: [I('shell', 'Agent', 'enum', { dynamic: 'shell.list' }), I('key', 'Answer', 'enum', { options: Object.keys(chat.KEYS).map(k => ({ value: k, label: k })) })],
+            run: async ({ shell, key }) => { await shellsMod.tmux('send-keys', '-t', `${shell}:`, chat.KEYS[key]); return { toast: key === 'esc' ? 'Cancelled' : `Answered ${key}` }; } },
         { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', rootFor: async ({ port }) => portIsRoot(port), inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
             run: async ({ port }) => { const t = await tunnels.create({ port }); return { toast: t.url ? `Open at ${t.url}` : 'Tunnel opening', data: { url: t.url || null } }; } },
         { id: 'tunnel.close', title: 'Close a tunnel', icon: 'xmark.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Tunnel', 'enum', { dynamic: 'tunnel.list' })], run: async ({ port }) => { await tunnels.close(Number(port)); return { toast: `Tunnel on port ${port} closed` }; } },

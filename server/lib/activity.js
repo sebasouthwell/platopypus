@@ -66,14 +66,19 @@ export async function sample() {
         let text = ''; try { text = await capture(s.name, 30); } catch { continue; }
         const hash = crypto.createHash('sha1').update(text).digest('hex');
         const p = panes.get(s.name);
-        if (!p) panes.set(s.name, { hash, changedAt: 0, firstSeen: now });   // not "changed now": it was just noticed
-        else if (p.hash !== hash) { p.hash = hash; p.changedAt = now; }
+        if (!p) panes.set(s.name, { hash, changedAt: 0, firstSeen: now, text });   // not "changed now": it was just noticed
+        else { if (p.hash !== hash) { p.hash = hash; p.changedAt = now; } p.text = text; }
+        for (const fn of paneListeners) { try { fn(s.name, text, s.meta); } catch { /* listener */ } }
     }
     for (const k of [...panes.keys()]) if (!seen.has(k)) panes.delete(k);
     const working = [...panes].filter(([, p]) => p.changedAt && now - p.changedAt < PANE_MS).map(([k]) => k).sort().join(',');
     if (working !== lastWorking) { lastWorking = working; for (const fn of workingListeners) { try { fn(); } catch { /* listener */ } } }
 }
 let lastWorking = '';
+const paneListeners = [];
+export function onPane(fn) { paneListeners.push(fn); }
+// The last screen of an agent shell, from the 30-second sample (no extra tmux call).
+export function paneText(name) { return panes.get(name)?.text || ''; }
 const workingListeners = [];
 export function onWorkingChange(fn) { workingListeners.push(fn); }
 let timer = null;

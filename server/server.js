@@ -57,6 +57,7 @@ import * as surfacesLib from './lib/surfaces.js';
 import * as pushLib from './lib/push.js';
 import * as tasks from './lib/tasks.js';
 import * as webpush from './lib/webpush.js';
+import * as chat from './lib/chat.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -1378,6 +1379,19 @@ tasks.setup({ shells, agents: async () => (await agents.status().catch(() => [])
         if (status === 'stuck') alerts.notify('task', `${t.title} is stuck\n${t.reason || ''}`, { key: `${t.id}-stuck`, push: { open, actions: [{ fn: 'task.extend', title: 'Give 15 more min', inputs: { id: t.id, minutes: 15 } }, { fn: 'task.stop', title: 'Stop', inputs: { id: t.id } }] } });
     } });
 tasks.onChange(() => surfacesLib.changed('tasks'));
+chat.setup({ shells });
+// An agent starts waiting for the owner (a permission or a choice on its screen): tell them, once per prompt.
+{ const waiting = new Map();
+  activity.onPane((name, text, meta) => {
+      const p = chat.detectPrompt(text); const key = p ? `${p.text}|${p.options.map(o => o.label).join('|')}` : null;
+      if (key && waiting.get(name) !== key) {
+          const who = `${(meta?.agent || 'An agent').replace(/^./, c => c.toUpperCase())} in ${path.basename(meta?.cwd || '') || name}`;
+          alerts.notify('agent', `${who} needs you\n${p.text}`, { key: `${name}:${key}`, quietMs: 30 * 60_000, push: { short: `${who} needs you`, open: `shell/${name}` } });
+          surfacesLib.changed('box');
+      }
+      if (!key && waiting.has(name)) surfacesLib.changed('box');
+      if (key) waiting.set(name, key); else waiting.delete(name);
+  }); }
 tasks.start();
 surfacesLib.setup({ shells, title: () => devices.boxName() });
 surfacesLib.start();
@@ -1441,6 +1455,13 @@ async function appApi(req, res, p, method) {
         if (r === 'push/test' && method === 'POST') { const m = { title: 'PlatOpypus test', body: `Push works on ${devices.boxName()}.`, category: 'test', source: 'box', open: 'home' }; const res2 = d.push?.token ? await pushLib.sendTo(d, m) : { sent: false, reason: 'not registered' }; return send(res, 200, { ...res2, payload: res2.payload || pushLib.seal(d, m) }); }
         if (r === 'functions' && method === 'GET') return send(res, 200, await fnReg.list(d));
         if (r === 'manifest' && method === 'GET') return send(res, 200, await surfacesLib.manifest(d, surfacesLib.nextSeq()));
+        // Agent chat: the conversation from the agent's own log; this device's sockets follow it.
+        { const cm = r.match(/^chat\/([\w.-]{1,80})(?:\/tool\/([0-9a-f]{12}))?$/); if (cm && method === 'GET') {
+            if (cm[2]) { const t = chat.toolDetail(cm[1], cm[2]); if (!t) throw E(404, 'state', 'No such tool call.'); return send(res, 200, t); }
+            const st = await activity.status().catch(() => ({ working: [] }));
+            const out = await chat.get(cm[1], { before: new URL(req.url, 'http://x').searchParams.get('before'), working: st.working.includes(cm[1]) });
+            surfacesLib.followChat(d, cm[1]); return send(res, 200, out);
+        } }
         { const tm2 = r.match(/^task\/(t_[a-z0-9]{6,12})$/); if (tm2 && method === 'GET') { const t = tasks.get(tm2[1]); if (!t || (t.deviceId && t.deviceId !== d.id)) throw E(404, 'state', 'No such task.'); return send(res, 200, { ...tasks.view(t), files: t.outputs.filter(o => o.file).map(o => ({ name: o.file.name, mime: o.file.mime, size: o.file.size, url: `/api/app/v1/file/${t.id}.${o.file.id}`, expires: Math.min((t.keepUntil || Date.now() + 86400_000), (t.finished || Date.now()) + 86400_000) })) }); } }
         // Task files: fetched with the device token, for tasks this device started (or ones started on the box), within 24 h.
         { const fm2 = r.match(/^file\/(t_[a-z0-9]{6,12})\.([A-Za-z0-9_-]{22})$/); if (fm2 && method === 'GET') {

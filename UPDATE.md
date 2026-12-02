@@ -1173,6 +1173,11 @@ phone's Update button. Mechanism:
   /#task/<id> in the web app, with "Open in the PlatOpypus app". Per-device list with remove; mute per kind; gone
   subscriptions are dropped. The web page gets a task view.
 
+- **2.34.0**: Talk to Claude Code, Codex and the other agents from the phone app: the conversation is read from the
+  agent's own session log (incrementally), with tool calls summarised and permission prompts answered with a tap
+  (`chat.send`, `chat.key`, same rules as `shell.send`). Home shows each agent's status line. "Claude in <folder> needs
+  you" notifications when an agent waits for you. `shell.new` can start an agent with its first message.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.
