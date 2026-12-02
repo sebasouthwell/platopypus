@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# task: report the results of the task this agent shell is running (doc 11). Only these count; nothing printed does.
+#   task output --url <public https URL> [--label "…"]    a working link this task opened (svc run + tunnel <port>)
+#   task output --text "…" | --code "…" | --file <path> [--label "…"]
+#   task ask "<question>"                                 the owner's answer is typed into this session
+#   task done                                             refused while the goal is missing
+#   task status
+if [ "${1:-}" = ask ] && [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then q="$2"; shift 2; set -- ask --question "$q" "$@"; fi
+PLATO_TOOL_AS=task exec plato-tool task "$@"

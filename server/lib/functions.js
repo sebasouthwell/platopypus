@@ -28,6 +28,7 @@ import * as audit from './audit.js';
 import { available as agentUserAvailable } from './agentuser.js';
 import { safePattern } from './live.js';
 import { agentWarning as memoryWarning } from './oomguard.js';
+import * as tasks from './tasks.js';
 import * as alerts from './alerts.js';
 import { log } from './log.js';
 
@@ -126,6 +127,21 @@ async function builtins() {
         { id: 'shell.attach', title: 'Open a terminal', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
             inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' })],
             run: async ({ shell }, device) => { const t = issueTicket(device.id, shell); return { open: `shell/${shell}`, data: { ticket: t.ticket, expires: t.exp, socket: `/ws/app/v1/shell/${encodeURIComponent(shell)}` } }; } },
+        // Tasks (doc 11): an agent in a throwaway folder until it has the result.
+        { id: 'task.run', title: 'Run a task', icon: 'wand.and.stars', source: 'box', scope: 'act', result: 'open', longRunning: false,
+            inputs: [I('prompt', 'What to do', 'text', { maxLength: 8000 }), I('want', 'What you want back', 'enum', { required: false, default: 'any', options: [{ value: 'url', label: 'A link' }, { value: 'text', label: 'Text' }, { value: 'file', label: 'A file' }, { value: 'any', label: 'Anything' }] }),
+                I('agent', 'Agent', 'enum', { required: false, options: agents.map(a => ({ value: a.key, label: a.title })), ...(agents[0] ? { default: agents[0].key } : {}) }), I('minutes', 'Time budget (minutes)', 'integer', { required: false, default: 30, min: 5, max: 180 }),
+                I('keep', 'Keep the result for', 'enum', { required: false, default: '24h', options: [{ value: '1h', label: '1 hour' }, { value: '24h', label: '24 hours' }, { value: '72h', label: '3 days' }] }), I('force', 'Start even if memory is low', 'boolean', { required: false, default: false })],
+            run: async ({ prompt, want = 'any', agent = '', minutes = 30, keep = '24h', force = false }, device) => {
+                if (!force) { const w = memoryWarning(); if (w) throw fnError(409, 'low_memory', w.message, 'force'); }
+                const t = await tasks.create({ prompt, want, agent, minutes, keep, from: device ? `device ${device.name}` : 'app', deviceId: device?.id || null });
+                const job = startJob(device, t.title, tasks.whenFinished(t.id).then(x => ({ toast: `${x.title}: ${x.status}`, data: tasks.result(x) })));
+                return { job, open: `task/${t.id}`, toast: 'Task started', data: { id: t.id } };
+            } },
+        { id: 'task.reply', title: 'Reply to a task', icon: 'arrowshape.turn.up.left', source: 'box', scope: 'act.confirm', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 }), I('text', 'Reply', 'text', { maxLength: 4000 })], run: async ({ id, text }) => { await tasks.reply(id, text, 'app'); return { toast: 'Sent' }; } },
+        { id: 'task.extend', title: 'Give a task more time', icon: 'clock.arrow.circlepath', source: 'box', scope: 'act', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 }), I('minutes', 'Minutes', 'integer', { required: false, default: 15, min: 5, max: 120 })], run: async ({ id, minutes = 15 }) => { const t = await tasks.extend(id, minutes); return { toast: t.status === 'working' || t.status === 'asking' ? `${minutes} more minutes` : 'Kept 24 hours longer' }; } },
+        { id: 'task.stop', title: 'Stop a task', icon: 'stop.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.stop(id); return { toast: 'Stopped' }; } },
+        { id: 'task.delete', title: 'Delete a task and its files', icon: 'trash', source: 'box', scope: 'act.confirm', destructive: true, confirm: 'Delete this task, its folder, servers and links?', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.remove(id); return { toast: 'Deleted' }; } },
         { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', rootFor: async ({ port }) => portIsRoot(port), inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
             run: async ({ port }) => { const t = await tunnels.create({ port }); return { toast: t.url ? `Open at ${t.url}` : 'Tunnel opening', data: { url: t.url || null } }; } },
         { id: 'tunnel.close', title: 'Close a tunnel', icon: 'xmark.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Tunnel', 'enum', { dynamic: 'tunnel.list' })], run: async ({ port }) => { await tunnels.close(Number(port)); return { toast: `Tunnel on port ${port} closed` }; } },
@@ -245,6 +261,14 @@ const jobs = new Map();   // job id → { device, fn, title, state, at, text?, r
 const waiters = new Map(); // job id → [resolve]
 function jobUpdate(id, patch) { const j = jobs.get(id); if (!j) return; Object.assign(j, patch); for (const w of waiters.get(id) || []) w(); waiters.delete(id); }
 // GET /api/app/v1/job/<id>?wait=25: the job's state now, or as soon as it changes (for Shortcuts, which cannot hold the socket).
+function startJob(device, title, promise) {
+    const job = { id: `j${crypto.randomBytes(5).toString('hex')}`, title };
+    jobs.set(job.id, { device: device?.id || null, fn: 'task.run', title, state: 'running', at: Date.now() });
+    jobEvents(device?.id || null, { kind: 'job', job: job.id, state: 'running', text: title });
+    promise.then(r => { jobUpdate(job.id, { state: r?.data?.status === 'done' ? 'done' : 'failed', text: r?.toast || 'Done', result: r || null }); jobEvents(device?.id || null, { kind: 'job', job: job.id, state: r?.data?.status === 'done' ? 'done' : 'failed', text: r?.toast || 'Done', result: r || null }); setTimeout(() => jobs.delete(job.id), 3600_000).unref?.(); },
+        e => { jobUpdate(job.id, { state: 'failed', text: String(e.message).slice(0, 300) }); jobEvents(device?.id || null, { kind: 'job', job: job.id, state: 'failed', text: String(e.message).slice(0, 300) }); });
+    return job;
+}
 export async function job(device, id, wait = 0) {
     const j = jobs.get(String(id)); if (!j || j.device !== device.id) throw fnError(404, 'state', 'No such job (they are kept for an hour).');
     if (j.state === 'running' && wait > 0) await new Promise(r => { const list = waiters.get(id) || []; list.push(r); waiters.set(id, list); setTimeout(r, Math.min(wait, 25) * 1000).unref?.(); });

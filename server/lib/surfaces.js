@@ -17,6 +17,7 @@ import * as services from './services.js';
 import * as live from './live.js';
 import * as elevate from './elevate.js';
 import * as handoff from './handoff.js';
+import * as tasks from './tasks.js';
 
 function httpError(status, code, message) { const e = new Error(message); e.status = status; e.code = code; return e; }
 let shellsMod = null, boxTitle = () => 'Box';
@@ -60,6 +61,8 @@ async function home(c) {
     const liveSlugs = new Set((await liveProjects()).flatMap(p => p.services.map(s => s.slug)));
     for (const s of svcs.filter(x => !liveSlugs.has(x.slug)).slice(0, 15)) rows.push({ title: s.name || s.slug, subtitle: [s.alive ? (s.port ? `port ${s.port}` : 'running') : 'stopped', s.tunnel?.url].filter(Boolean).join(' · '), icon: 'server.rack', state: s.alive ? 'running' : 'stopped', open: `logs/${s.slug}` });
     if (rows.length) body.push({ id: 'home.services', type: 'section', label: 'Services', body: [{ id: 'home.services.list', type: 'list', rows: rows.slice(0, 30) }] });
+    const recent = tasks.list({ limit: 6 }).filter(t => !t.deviceId || t.deviceId === c.device.id);
+    if (recent.length) body.push({ id: 'home.tasks', type: 'section', label: 'Tasks', body: [{ id: 'home.tasks.list', type: 'list', rows: recent.map(t => ({ title: t.title, subtitle: `${t.status}${tasks.primaryOf(t)?.url ? ` · ${tasks.primaryOf(t).url}` : ''}`, icon: 'wand.and.stars', state: { working: 'working', asking: 'waiting', stuck: 'error', done: 'running', stopped: 'stopped' }[t.status] || 'idle', open: `task/${t.id}` })) }] });
     if (body.length === 1 && !quick.length) body.push({ id: 'home.empty', type: 'empty', text: 'Nothing running yet.' });
     return { surface: 'home', title: boxTitle(), body };
 }
@@ -110,11 +113,27 @@ async function logsSurface(c, slug) {
     return { surface: `logs/${slug}`, title: `${s.name || s.slug} logs`, back: 'home', body };
 }
 
-export const NAME_RE = /^(home|approvals|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80})$/;
+function taskSurface(c, id) {
+    const t = tasks.get(id); if (!t || (t.deviceId && t.deviceId !== c.device.id)) throw httpError(404, 'surface_unknown', `No task ${id}.`);
+    const v = tasks.view(t); const running = ['working', 'asking', 'stuck'].includes(t.status);
+    const body = [{ id: 'task.status', type: 'status', state: { working: 'working', asking: 'waiting', stuck: 'error', done: 'running', stopped: 'stopped' }[t.status] || 'idle', label: { working: 'Working', asking: 'Waiting for you', stuck: 'Stuck', done: 'Done', stopped: 'Stopped' }[t.status] || t.status, detail: t.status === 'asking' ? t.question : t.status === 'stuck' ? t.reason : `${t.agent} · want ${t.want}` }];
+    const p = v.primary;
+    if (p) body.push({ id: 'task.primary', type: 'card', title: p.label, body: [p.url ? { id: 'task.primary.link', type: 'link', url: p.url, title: p.url } : { id: 'task.primary.text', type: 'text', style: 'mono', text: String(p.text || p.code || '').slice(0, 4000) }] });
+    const others = t.outputs.map((o, i) => ({ o, i })).filter(({ o }) => o !== tasks.primaryOf(t));
+    if (others.length) body.push({ id: 'task.outputs', type: 'section', label: 'Outputs', body: others.map(({ o, i }) => o.file ? { id: `task.out${i}`, type: 'link', url: `/api/app/v1/file/${t.id}.${o.file.id}`, title: `${o.label} (${Math.max(1, Math.round(o.file.size / 1024))} KB)` } : o.url ? { id: `task.out${i}`, type: 'link', url: o.url, title: o.label } : { id: `task.out${i}`, type: 'keyValue', rows: [{ k: o.label, v: String(o.text || o.code || '').slice(0, 2000) }] }) });
+    if (t.status === 'asking' && c.can('task.reply')) body.push({ id: 'task.reply', type: 'form', fn: 'task.reply', submit: 'Reply', fields: [{ name: 'text', label: t.question.slice(0, 200), type: 'text', required: true }], inputs: { id: t.id } });
+    body.push({ id: 'task.thread', type: 'section', label: 'Thread', body: [{ id: 'task.thread.list', type: 'list', rows: t.thread.slice(-40).map(m => ({ title: m.text.slice(0, 300), subtitle: `${m.who} · ${ago(m.at)}`, icon: m.who === 'you' ? 'person' : m.who === 'agent' ? 'cpu' : 'info.circle' })) }] });
+    if (running && t.status !== 'asking' && c.can('task.reply')) body.push({ id: 'task.message', type: 'form', fn: 'task.reply', submit: 'Send', fields: [{ name: 'text', label: 'Message the agent', type: 'text', required: true }], inputs: { id: t.id } });
+    const acts = [running ? ['task.extend', 'More time'] : ['task.extend', 'Keep 24 h longer'], ...(running ? [['task.stop', 'Stop']] : []), ['task.delete', 'Delete']].filter(([fn]) => c.can(fn));
+    for (const [fn, title] of acts) body.push({ id: `task.${fn.split('.')[1]}`, type: 'button', fn, title, inputs: { id: t.id } });
+    body.push({ id: 'task.details', type: 'keyValue', rows: [{ k: 'Started', v: ago(t.created) }, { k: 'Budget', v: `${Math.round(t.budgetMs / 60000)} min` }, ...(t.keepUntil ? [{ k: 'Kept until', v: ago(t.keepUntil) }] : []), { k: 'From', v: t.from }] });
+    return { surface: `task/${t.id}`, title: t.title, back: 'home', body };
+}
+export const NAME_RE = /^(home|approvals|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80}|task\/t_[a-z0-9]{6,12})$/;
 export async function build(device, name) {
     if (!NAME_RE.test(String(name))) throw httpError(404, 'surface_unknown', `No surface ${String(name).slice(0, 80)}.`);
     const c = await ctx(device);
-    const doc = name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
+    const doc = name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : name.startsWith('task/') ? taskSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
     return { ...doc, version: versionOf(doc) };
 }
 export async function manifest(device, seq) {
@@ -200,6 +219,7 @@ export function event(deviceId, ev) { for (const s of socks) if (!deviceId || s.
 function touches(name, topics) {
     if (topics.has('any') || name === 'home') return true;
     if (name === 'approvals') return topics.has('approvals');
+    if (name.startsWith('task/')) return topics.has('tasks');
     return topics.has('services');   // live/<project>, logs/<service>
 }
 // What a request changed, from its path (server.js: every successful non-GET request).

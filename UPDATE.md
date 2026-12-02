@@ -1161,6 +1161,11 @@ phone's Update button. Mechanism:
   alerts (with the same per-kind switches, Telegram or not), root requests and hand-offs (with their buttons) and the
   auto-stop warning reach the phone end-to-end encrypted, sent with the owner's APNs key from the Vault.
 
+- **2.32.0**: Tasks (doc 11): "do this and give me the result" from the app (`task.run`) or the web page
+  (`/api/tasks`). An agent in a throwaway folder reports through `task output/ask/done`; a watcher nudges it and marks it
+  stuck past its budget; the owner replies from the app; files come back as copies, links are checked; the folder,
+  servers and links are kept for 1 h to 3 days. Notifications on asking, stuck and done.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

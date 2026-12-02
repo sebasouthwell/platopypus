@@ -135,6 +135,19 @@ data `deviceId|id|ts`, and signed by the box key over `id|ts|sha256hex(ct)`: `p 
 requests (Deny/Allow actions), hand-offs (Decline/Approve), the auto-stop warning (Keep on 1 h). APNs key in the Vault,
 general scope: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (the app's bundle id).
 
+## Tasks
+
+`task.run {prompt, want: url|text|file|any, agent?, minutes? (5–180, default 30), keep?: 1h|24h|72h, force?}` starts an
+agent in a throwaway folder (agent user) and answers `{job, open:"task/<id>", data:{id}}`; the job ends with the task,
+its result `{kind:"task", id, status, outputs, primary}` (so `job/<id>?wait=25` gives the final answer). The agent
+reports only through `task output --url|--text|--code|--file [--label]`, `task ask "…"` and `task done` (refused while
+the goal is missing); a URL must answer 200 over https within 10 s and be the task's own link or on the owner's domain.
+An idle agent without its goal is nudged 3 times, then the task is stuck; so is one past its budget. Status: working |
+asking | stuck | done | stopped. `GET /api/app/v1/task/<id>` (with `files[]`: url `/api/app/v1/file/<task>.<id>`, for
+this device, 24 h), surface `task/<id>`, `task.reply {id, text}` (act.confirm), `task.extend {id, minutes}`,
+`task.stop {id}`, `task.delete {id}` (act.confirm). Asking, stuck and done send notifications (alert kind `task`). The
+web page uses `/api/tasks` (same engine).
+
 The box name the app shows is set in More, Security (else `PLATO_BOX_NAME`, else the host name); it is display only.
 
 ## Testing

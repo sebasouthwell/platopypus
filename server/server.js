@@ -55,6 +55,7 @@ import * as oomguard from './lib/oomguard.js';
 import * as fnReg from './lib/functions.js';
 import * as surfacesLib from './lib/surfaces.js';
 import * as pushLib from './lib/push.js';
+import * as tasks from './lib/tasks.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -426,8 +427,8 @@ const server = http.createServer(async (req, res) => {
             if (p === '/api/agent/consult' && method === 'GET') return send(res, 200, await consult.available(sh.session || null));
             if (p === '/api/agent/consult' && method === 'POST') { const b = await readJson(req, 64 * 1024); const pr = await caller(b.pid); return send(res, 200, await consult.ask({ from: session.agent, fromAgent: sh.agent, session: sh.session || null, cwd: pr.cwd, to: b.to, question: b.question, web: !!b.web, model: b.model })); }
             // App tools (kit/tools.js): one declared list per app, used by plato-tool and plato-mcp. The app decides what this shell may act on.
-            if ((am = p.match(/^\/api\/agent\/tools\/([a-z][a-z0-9-]{1,30})$/)) && method === 'GET') return send(res, 200, { tools: kitTools.list(am[1], sh) });
-            if ((am = p.match(/^\/api\/agent\/tools\/([a-z][a-z0-9-]{1,30})\/([a-z_]{2,40})$/)) && method === 'POST') { const b = await readJson(req, 512 * 1024); await caller(b.pid); return send(res, 200, await kitTools.call(am[1], am[2], sh, b.args || {}, `shell "${session.agent}"`)); }
+            if ((am = p.match(/^\/api\/agent\/tools\/([a-z][a-z0-9-]{1,30})$/)) && method === 'GET') return send(res, 200, { tools: kitTools.list(am[1], { ...sh, name: session.agent }) });
+            if ((am = p.match(/^\/api\/agent\/tools\/([a-z][a-z0-9-]{1,30})\/([a-z_]{2,40})$/)) && method === 'POST') { const b = await readJson(req, 512 * 1024); const pr = await caller(b.pid); return send(res, 200, await kitTools.call(am[1], am[2], { ...sh, name: session.agent, callerCwd: pr.cwd }, b.args || {}, `shell "${session.agent}"`)); }
             // Security Lab: the engagement is the one this shell works in; every run is checked against its scope.
             if (p.startsWith('/api/agent/lab/')) {
                 const slug = lab.engagementOf(sh.cwd); if (!slug) return send(res, 403, { error: 'This shell is not in a Security Lab engagement.' });
@@ -1157,6 +1158,15 @@ const server = http.createServer(async (req, res) => {
             alerts.notify('signin', `A device is being connected to PlatOpypus: ${String(b.name || 'iPhone').slice(0, 60)}${b.model ? ` (${String(b.model).slice(0, 60)})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security.`);
             return send(res, 200, r);
         }
+        // Tasks (doc 11) for the web page: the same engine as the app and Shortcuts.
+        if (p === '/api/tasks' && method === 'GET') return send(res, 200, { items: tasks.list({ limit: 50 }).map(tasks.view) });
+        if (p === '/api/tasks' && method === 'POST') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); const b = await readJson(req, 16 * 1024); return send(res, 201, await tasks.create({ ...b, from: 'web' })); }
+        { const tk = p.match(/^\/api\/tasks\/(t_[a-z0-9]{6,12})(?:\/(reply|extend|stop))?$/);
+          if (tk && !session.agent) {
+              if (!tk[2] && method === 'GET') { const t = tasks.get(tk[1]); return t ? send(res, 200, tasks.view(t)) : send(res, 404, { error: 'No such task.' }); }
+              if (!tk[2] && method === 'DELETE') return send(res, 200, await tasks.remove(tk[1]));
+              if (tk[2] && method === 'POST') { const b = await readJson(req, 16 * 1024); return send(res, 200, tk[2] === 'reply' ? await tasks.reply(tk[1], b.text) : tk[2] === 'extend' ? await tasks.extend(tk[1], b.minutes) : await tasks.stop(tk[1])); }
+          } }
         if (p === '/api/devices' && method === 'GET') return send(res, 200, { items: devices.list(), box: { ...devices.boxPublic(), name: devices.boxName() } });
         if (p === '/api/devices/box-name' && method === 'PUT') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); const b = await readJson(req, 4096); return send(res, 200, { name: devices.setBoxName(b.name) }); }
         { const dm = p.match(/^\/api\/devices\/(d[0-9a-f]{16})$/); if (dm && method === 'DELETE') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); return send(res, 200, devices.revoke(dm[1], { by: `you (${session.how})` })); } }
@@ -1349,6 +1359,16 @@ shells.onLowMemoryStart((name, session) => { const w = oomguard.agentWarning(); 
 
 // ---------- the phone app (server/lib/devices.js, functions.js, surfaces.js; docs/APP-API.md) ----------
 fnReg.setup({ shells, agents, version: () => RUNNING_VERSION });
+// Tasks (doc 11): their changes update the app's screens; asking, stuck and done reach the owner (app push, Telegram).
+tasks.setup({ shells, agents: async () => (await agents.status().catch(() => [])).filter(a => a.installed).map(a => a.key).filter(k => ['claude', 'codex', 'cline', 'antigravity'].includes(k)),
+    notify: (t, status) => {
+        const open = `task/${t.id}`; const prim = tasks.primaryOf(t);
+        if (status === 'asking') alerts.notify('task', `${t.title}: a question\n${t.question}`, { key: `${t.id}-ask-${t.thread.length}`, push: { open, actions: [{ fn: 'task.reply', title: 'Reply', inputs: { id: t.id } }] } });
+        if (status === 'done') alerts.notify('task', `${t.title}: done\n${prim ? (prim.url || prim.text || prim.code || prim.label || '') : ''}`.slice(0, 1500), { key: `${t.id}-done`, push: { open } });
+        if (status === 'stuck') alerts.notify('task', `${t.title} is stuck\n${t.reason || ''}`, { key: `${t.id}-stuck`, push: { open, actions: [{ fn: 'task.extend', title: 'Give 15 more min', inputs: { id: t.id, minutes: 15 } }, { fn: 'task.stop', title: 'Stop', inputs: { id: t.id } }] } });
+    } });
+tasks.onChange(() => surfacesLib.changed('tasks'));
+tasks.start();
 surfacesLib.setup({ shells, title: () => devices.boxName() });
 surfacesLib.start();
 fnReg.onJob((deviceId, ev) => { surfacesLib.event(deviceId, ev); if (ev.state !== 'running') surfacesLib.changed('any'); });
@@ -1403,6 +1423,14 @@ async function appApi(req, res, p, method) {
         if (r === 'push/test' && method === 'POST') { const m = { title: 'PlatOpypus test', body: `Push works on ${devices.boxName()}.`, category: 'test', source: 'box', open: 'home' }; const res2 = d.push?.token ? await pushLib.sendTo(d, m) : { sent: false, reason: 'not registered' }; return send(res, 200, { ...res2, payload: res2.payload || pushLib.seal(d, m) }); }
         if (r === 'functions' && method === 'GET') return send(res, 200, await fnReg.list(d));
         if (r === 'manifest' && method === 'GET') return send(res, 200, await surfacesLib.manifest(d, surfacesLib.nextSeq()));
+        { const tm2 = r.match(/^task\/(t_[a-z0-9]{6,12})$/); if (tm2 && method === 'GET') { const t = tasks.get(tm2[1]); if (!t || (t.deviceId && t.deviceId !== d.id)) throw E(404, 'state', 'No such task.'); return send(res, 200, { ...tasks.view(t), files: t.outputs.filter(o => o.file).map(o => ({ name: o.file.name, mime: o.file.mime, size: o.file.size, url: `/api/app/v1/file/${t.id}.${o.file.id}`, expires: Math.min((t.keepUntil || Date.now() + 86400_000), (t.finished || Date.now()) + 86400_000) })) }); } }
+        // Task files: fetched with the device token, for tasks this device started (or ones started on the box), within 24 h.
+        { const fm2 = r.match(/^file\/(t_[a-z0-9]{6,12})\.([A-Za-z0-9_-]{22})$/); if (fm2 && method === 'GET') {
+            const t = tasks.get(fm2[1]); if (!t || (t.deviceId && t.deviceId !== d.id) || t.cleaned || Date.now() > Math.min(t.keepUntil || Infinity, (t.finished || Date.now()) + 86400_000)) throw E(404, 'state', 'No such file (or it has expired).');
+            const f = tasks.filePath(t, fm2[2]); if (!f) throw E(404, 'state', 'No such file.');
+            res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': fs.statSync(f.path).size, 'Content-Disposition': `attachment; filename="${f.name}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+            return fs.createReadStream(f.path).pipe(res);
+        } }
         { const jm = r.match(/^job\/(j[0-9a-f]{10})$/); if (jm && method === 'GET') return send(res, 200, await fnReg.job(d, jm[1], Number(new URL(req.url, 'http://x').searchParams.get('wait')) || 0)); }
         { const om = r.match(/^options\/([\w.:-]{1,160})$/); if (om && method === 'GET') return send(res, 200, await fnReg.options(om[1])); }
         { const fm = r.match(/^fn\/([A-Za-z0-9_.:-]{1,160})$/); if (fm && method === 'POST') { const b = await readJson(req, 64 * 1024); devices.ownerSeen(d.id); return send(res, 200, await fnReg.call(d, fm[1], b)); } }
