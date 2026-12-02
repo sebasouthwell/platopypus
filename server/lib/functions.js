@@ -37,6 +37,21 @@ let shellsMod = null, agentsMod = null, versionOf = () => '';
 export function setup({ shells, agents, version }) { shellsMod = shells; agentsMod = agents; if (version) versionOf = version; }
 
 const runsAsRoot = svc => !svc || !svc.runAs || svc.runAs === 'root';
+// Who holds a port: root (or unknown, which counts as root) unless the process's real uid is someone else.
+// The kernel records who owns each listening socket (/proc/net/tcp, uid column): no ss, no ptrace needed.
+function portUids(port) {
+    const hex = Number(port).toString(16).toUpperCase().padStart(4, '0'); const uids = new Set();
+    for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) {
+        let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+        for (const line of text.split('\n').slice(1)) { const c = line.trim().split(/\s+/); if (c.length > 7 && c[3] === '0A' && c[1].endsWith(`:${hex}`)) uids.add(Number(c[7])); }
+    }
+    return [...uids];
+}
+async function portIsRoot(port) {
+    const uids = portUids(port);
+    if (!uids.length) return false;   // nothing listening: the tunnel shows nothing yet
+    return uids.includes(0);
+}
 async function svcBySlug(slug) { try { return (await services.list()).find(s => s.slug === slug) || null; } catch { return null; } }
 const slugPart = s => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x';
 const I = (name, label, type = 'string', extra = {}) => ({ name, label, type, required: extra.required !== false, ...extra });
@@ -99,7 +114,7 @@ async function builtins() {
             } },
         { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent', inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
             run: async ({ shell, text }) => { if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.'); await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: `Sent to ${shell}` }; } },
-        { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
+        { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', rootFor: async ({ port }) => portIsRoot(port), inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
             run: async ({ port }) => { const t = await tunnels.create({ port }); return { toast: t.url ? `Open at ${t.url}` : 'Tunnel opening', data: { url: t.url || null } }; } },
         { id: 'tunnel.close', title: 'Close a tunnel', icon: 'xmark.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Tunnel', 'enum', { dynamic: 'tunnel.list' })], run: async ({ port }) => { await tunnels.close(Number(port)); return { toast: `Tunnel on port ${port} closed` }; } },
         { id: 'elevate.decide', title: 'Root request', icon: 'lock.shield', source: 'box', scope: 'approve', root: true, result: 'toast', lighterFor: v => v.decision === 'deny',
@@ -173,6 +188,8 @@ const KEYS = ['id', 'title', 'subtitle', 'icon', 'source', 'scope', 'confirm', '
 export function describe(f) {
     const d = {}; for (const k of KEYS) if (f[k] !== undefined && f[k] !== false && f[k] !== null) d[k] = f[k];
     d.inputs = f.inputs.map(i => Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined && v !== null)));
+    // The app may skip the challenge only when no input can make this call need a signature.
+    if (f.scope === 'read' || (f.scope === 'act' && !f.confirmFor && !f.rootFor && !f.root && !f.lighterFor)) d.challenge = false;
     return d;
 }
 export const canSee = (device, f) => device.scopes.includes(f.scope) && (!f.root || device.approveRoot);

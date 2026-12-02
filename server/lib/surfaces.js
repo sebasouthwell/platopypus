@@ -7,7 +7,9 @@
 // of the document without version. Nodes whose function this device cannot call are left out, so documents are per
 // device. Sockets get RFC 6902 patches (or the whole document when that is smaller) for surfaces they have fetched.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
+import { log } from './log.js';
 import * as T from './devices.js';
 import * as F from './functions.js';
 import * as activity from './activity.js';
@@ -19,19 +21,26 @@ import * as handoff from './handoff.js';
 function httpError(status, code, message) { const e = new Error(message); e.status = status; e.code = code; return e; }
 let shellsMod = null, boxTitle = () => 'Box';
 export function setup({ shells, title }) { shellsMod = shells; if (title) boxTitle = title; }
-const ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+// Times as clock times (UTC), not "3 min ago": a surface must not change just because a minute passed.
+const ago = t => { const d = new Date(t || Date.now()); const today = new Date().toISOString().slice(0, 10) === d.toISOString().slice(0, 10); return `${today ? '' : `${d.toUTCString().slice(5, 11)} `}${d.toUTCString().slice(17, 22)} UTC`; };
 const tail = (s, n) => String(s || '').split('\n').filter(l => l.trim()).slice(-n).map(l => l.slice(0, 400));
 export const versionOf = doc => { const { version, ...rest } = doc; return crypto.createHash('sha256').update(T.canonical(rest), 'utf8').digest('hex').slice(0, 12); };
 
 // ---------- building ----------
 async function ctx(device) { const fns = await F.all(); const by = new Map(fns.map(f => [f.id, f])); return { device, can: id => { const f = by.get(id); return !!f && F.canSee(device, f); } }; }
 const projectId = p => String(p).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x';
-async function liveProjects() { try { return await live.list(); } catch { return []; } }
+// One snapshot of the box per update: every surface and every device built in the same moment share these reads.
+const memo = new Map(); let memoAt = 0;
+function once(key, fn) { if (Date.now() - memoAt > 1500) { memo.clear(); memoAt = Date.now(); } if (!memo.has(key)) memo.set(key, Promise.resolve().then(fn).catch(() => null)); return memo.get(key); }
+async function liveProjects() { return (await once('live', () => live.list())) || []; }
+async function serviceList() { return (await once('svcs', () => services.list())) || []; }
+async function shellList() { return (await once('shells', () => (shellsMod ? shellsMod.list() : []))) || []; }
+async function activityNow() { return once('activity', () => activity.status()); }
 
 async function home(c) {
-    const st = await activity.status(); const d = activity.decide(st);
+    const st = (await activityNow()) || { working: [], keepAlive: null, agents: [] }; const d = activity.decide(st);
     const owner = T.lastForeground();
-    const detail = st.keepAlive ? `kept on until ${new Date(st.keepAlive.until).toUTCString().slice(17, 22)} UTC` : st.working.length ? `${st.working.length} agent${st.working.length === 1 ? '' : 's'} working` : owner && Date.now() - owner < 15 * 60_000 ? `kept on: you used the app ${ago(owner)} ago` : 'idle: may power off';
+    const detail = st.keepAlive ? `kept on until ${new Date(st.keepAlive.until).toUTCString().slice(17, 22)} UTC` : st.working.length ? `${st.working.length} agent${st.working.length === 1 ? '' : 's'} working` : owner && Date.now() - owner < 15 * 60_000 ? 'kept on while you use the app' : 'idle: may power off';
     const body = [{ id: 'home.status', type: 'status', state: st.working.length ? 'working' : d.stop ? 'idle' : 'running', label: 'Box on', detail }];
     const quick = ['box.keepAlive', 'shell.new', 'tunnel.open'].filter(c.can); if (quick.length) body.push({ id: 'home.actions', type: 'actions', items: quick });
     // Needs you
@@ -40,14 +49,14 @@ async function home(c) {
     for (const h of handoff.list({ status: 'proposed' })) needs.push({ title: `Hand-off to ${h.app}: ${String(h.title).slice(0, 70)}`, subtitle: `from ${h.from.project || 'a folder'} · ${ago(h.created)}`, icon: 'arrow.triangle.branch', badge: 'approve', open: 'approvals' });
     if (needs.length) body.push({ id: 'home.needs', type: 'section', label: 'Needs you', body: [{ id: 'home.needs.list', type: 'list', rows: needs.slice(0, 20) }] });
     // Shells
-    let shells = []; try { shells = shellsMod ? await shellsMod.list() : []; } catch { /* none */ }
+    const shells = await shellList();
     const working = new Set(st.working);
     const srows = shells.filter(s => !/^(ho-|sc-|oneshot)/.test(s.name)).slice(0, 15).map(s => ({ title: path.basename(s.cwd || '') || s.name, subtitle: `${s.agent ? s.agent[0].toUpperCase() + s.agent.slice(1) : 'Shell'} · ${working.has(s.name) ? 'working' : 'idle'}`, icon: 'terminal', state: working.has(s.name) ? 'working' : 'idle', open: `shell/${s.name}` }));
     if (srows.length) body.push({ id: 'home.shells', type: 'section', label: 'Shells', body: [{ id: 'home.shells.list', type: 'list', rows: srows }] });
     // Services: live projects first, then other servers
     const rows = [];
     for (const p of await liveProjects()) for (const s of p.services) rows.push({ title: s.title === s.key && p.services.length === 1 ? p.name : `${p.name} · ${s.title}`, subtitle: [s.running ? (s.port ? `port ${s.port}` : 'running') : 'stopped', s.host?.hostname].filter(Boolean).join(' · '), icon: 'server.rack', state: s.running ? 'running' : 'stopped', open: `live/${projectId(p.project)}` });
-    let svcs = []; try { svcs = await services.list(); } catch { /* none */ }
+    const svcs = await serviceList();
     const liveSlugs = new Set((await liveProjects()).flatMap(p => p.services.map(s => s.slug)));
     for (const s of svcs.filter(x => !liveSlugs.has(x.slug)).slice(0, 15)) rows.push({ title: s.name || s.slug, subtitle: [s.alive ? (s.port ? `port ${s.port}` : 'running') : 'stopped', s.tunnel?.url].filter(Boolean).join(' · '), icon: 'server.rack', state: s.alive ? 'running' : 'stopped', open: `logs/${s.slug}` });
     if (rows.length) body.push({ id: 'home.services', type: 'section', label: 'Services', body: [{ id: 'home.services.list', type: 'list', rows: rows.slice(0, 30) }] });
@@ -59,13 +68,13 @@ async function approvals(c) {
     const body = [];
     for (const r of elevate.pending()) {
         const id = String(r.id).replace(/[^\w-]/g, '');
-        const kids = [{ id: `${id}.cmd`, type: 'text', style: 'mono', text: String(r.cmd).slice(0, 2000) }, { id: `${id}.kv`, type: 'keyValue', rows: [{ k: 'From', v: r.shell ? `shell ${r.shell}` : 'a shell' }, ...(r.cwd ? [{ k: 'Folder', v: r.cwd }] : []), ...(r.reason ? [{ k: 'Reason', v: String(r.reason).slice(0, 300) }] : []), { k: 'Asked', v: `${ago(r.created || Date.now())} ago` }] }];
+        const kids = [{ id: `${id}.cmd`, type: 'text', style: 'mono', text: String(r.cmd).slice(0, 2000) }, { id: `${id}.kv`, type: 'keyValue', rows: [{ k: 'From', v: r.shell ? `shell ${r.shell}` : 'a shell' }, ...(r.cwd ? [{ k: 'Folder', v: r.cwd }] : []), ...(r.reason ? [{ k: 'Reason', v: String(r.reason).slice(0, 300) }] : []), { k: 'Asked', v: ago(r.created || Date.now()) }] }];
         if (c.can('elevate.decide')) kids.push({ id: `${id}.deny`, type: 'button', fn: 'elevate.decide', title: 'Deny', inputs: { id: r.id, decision: 'deny' } }, { id: `${id}.allow`, type: 'button', fn: 'elevate.decide', title: 'Allow', inputs: { id: r.id, decision: 'allow' } });
         else kids.push({ id: `${id}.note`, type: 'text', style: 'footnote', text: 'This device was not allowed to approve root requests: decide on the box.' });
         body.push({ id: `elv_${id}`, type: 'card', title: 'Root request', body: kids });
     }
     for (const h of handoff.list({ status: 'proposed' })) {
-        const kids = [{ id: `${h.id}.t`, type: 'text', text: String(h.title).slice(0, 200) }, { id: `${h.id}.kv`, type: 'keyValue', rows: [{ k: 'From', v: h.from.project || h.from.cwd || '?' }, { k: 'Asked', v: `${ago(h.created)} ago` }] }, { id: `${h.id}.brief`, type: 'markdown', md: String(h.brief || '').slice(0, 1500) }];
+        const kids = [{ id: `${h.id}.t`, type: 'text', text: String(h.title).slice(0, 200) }, { id: `${h.id}.kv`, type: 'keyValue', rows: [{ k: 'From', v: h.from.project || h.from.cwd || '?' }, { k: 'Asked', v: ago(h.created) }] }, { id: `${h.id}.brief`, type: 'markdown', md: String(h.brief || '').slice(0, 1500) }];
         if (c.can('handoff.approve')) kids.push({ id: `${h.id}.no`, type: 'button', fn: 'handoff.approve', title: 'Decline', inputs: { id: h.id, decision: 'decline' } }, { id: `${h.id}.ok`, type: 'button', fn: 'handoff.approve', title: 'Approve', inputs: { id: h.id, decision: 'approve' } });
         body.push({ id: h.id, type: 'card', title: `Hand-off to ${{ research: 'Research', case: 'Conspiracy', jobs: 'Job Hunt', lab: 'Security Lab' }[h.app] || h.app}`, body: kids });
     }
@@ -93,7 +102,7 @@ async function liveSurface(c, pid) {
 }
 
 async function logsSurface(c, slug) {
-    const s = (await services.list()).find(x => x.slug === slug); if (!s) throw httpError(404, 'surface_unknown', `No service ${slug}.`);
+    const s = (await serviceList()).find(x => x.slug === slug); if (!s) throw httpError(404, 'surface_unknown', `No service ${slug}.`);
     const body = [{ id: 'logs.status', type: 'status', state: s.alive ? 'running' : 'stopped', label: s.name || s.slug, ...(s.port ? { detail: `port ${s.port}` } : {}) }];
     const acts = [s.alive ? 'svc.restart' : 'svc.start'].filter(c.can);
     if (acts.length) body.push({ id: 'logs.restart', type: 'button', fn: acts[0], title: s.alive ? 'Restart' : 'Start', inputs: { name: s.slug } });
@@ -150,46 +159,127 @@ export function apply(doc, ops) {
     return out;
 }
 
-// ---------- the stream ----------
+// ---------- the stream: change-driven, not polled ----------
+// Nothing is rebuilt while nothing changes. A change is announced with changed(topic): every successful request that
+// changes something (the app, the web page, the box CLIs agents use: server.js calls changed() from send()), a
+// long-running call finishing, the activity sampler seeing agents start or stop working. Changes are collected for
+// 400 ms, then each socket's fetched surfaces that depend on them are rebuilt from one shared snapshot (once()), and
+// only real differences go out. Things nobody announces (a server dying on its own) are caught by a check once a minute.
+// Logs: only subscribed ones, by file size every 2 s, reading just the new bytes.
 let seq = 0;
 export const nextSeq = () => ++seq;
-const socks = new Set();   // { ws, device, docs: Map(name → doc), logs: Map(source → last line count), fnHash }
+const socks = new Set();   // { ws, device, docs: Map(name → doc), logs: Map(source → { file, offset }), fnHash }
 function sendTo(s, frame) { try { s.ws.send(JSON.stringify({ ...frame, seq: nextSeq() })); } catch { /* closing */ } }
 export async function open(ws, device) {
     const s = { ws, device, docs: new Map(), logs: new Map(), fnHash: null };
     socks.add(s); ws.on('close', () => socks.delete(s));
+    if (!lastSig) signature().then(x => { lastSig = x; }).catch(() => {});   // the minute check compares with now, not with nothing
     const seqNow = nextSeq(); const m = await manifest(device, seqNow); s.fnHash = m.functions;
     try { ws.send(JSON.stringify({ t: 'hello', seq: seqNow, deviceId: device.id, ts: Date.now(), manifest: m })); } catch { /* closing */ }
     return s;
 }
-// The app fetched a surface over HTTP: this device's sockets now follow it.
-export function fetched(device, doc) { for (const s of socks) if (s.device.id === device.id) s.docs.set(doc.surface, doc); }
-export function message(s, m) {
-    if (m.t === 'sub' && Array.isArray(m.logs)) for (const src of m.logs.slice(0, 10)) if (/^svc\.[\w.:-]{1,80}$/.test(String(src))) s.logs.set(String(src), null);
-    if (m.t === 'unsub' && Array.isArray(m.logs)) for (const src of m.logs) s.logs.delete(String(src));
-}
-export function event(deviceId, ev) { for (const s of socks) if (!deviceId || s.device.id === deviceId) sendTo(s, { t: 'event', ...ev }); }
-async function tick() {
-    for (const s of [...socks]) {
-        const dev = T.get(s.device.id); if (!dev) { socks.delete(s); continue; } s.device = dev;
-        for (const [name, old] of [...s.docs]) {
-            let doc; try { doc = await build(dev, name); } catch { s.docs.delete(name); continue; }
-            if (doc.version === old.version) continue;
-            const ops = diff(old, doc);
-            if (JSON.stringify(ops).length < JSON.stringify(doc).length) sendTo(s, { t: 'patch', surface: name, from: old.version, to: doc.version, ops });
-            else sendTo(s, { t: 'surface', surface: name, version: doc.version, doc });
-            s.docs.set(name, doc);
-        }
-        try { const h = (await F.list(dev)).hash; if (h !== s.fnHash) { s.fnHash = h; sendTo(s, { t: 'functions', hash: h }); } } catch { /* next time */ }
-        for (const [src, seen] of [...s.logs]) {
-            let lines = []; try { lines = String(services.logs(src.slice(4), 300)).split('\n'); } catch { s.logs.delete(src); continue; }
-            const lastLine = lines.filter(Boolean).at(-1) || '';
-            if (seen === null) { s.logs.set(src, lastLine); continue; }
-            if (lastLine === seen) continue;
-            const i = lines.lastIndexOf(seen); const fresh = (i >= 0 ? lines.slice(i + 1) : lines.slice(-50)).filter(Boolean).map(l => l.slice(0, 400));
-            s.logs.set(src, lastLine); if (fresh.length) sendTo(s, { t: 'event', kind: 'log', source: src, lines: fresh.slice(-200) });
-        }
+// The app fetched a surface over HTTP: this device's sockets now follow it (at most 12 surfaces per socket).
+export function fetched(device, doc) {
+    for (const s of socks) if (s.device.id === device.id) {
+        s.docs.delete(doc.surface); s.docs.set(doc.surface, doc);
+        while (s.docs.size > 12) s.docs.delete(s.docs.keys().next().value);
     }
 }
-let timer = null;
-export function start() { if (timer) return; let busy = false; timer = setInterval(async () => { if (busy || !socks.size) return; busy = true; try { await tick(); } finally { busy = false; } }, 3000); timer.unref?.(); }
+export function message(s, m) {
+    if (m.t === 'sub' && Array.isArray(m.logs)) for (const src of m.logs.slice(0, 10)) {
+        const slug = String(src).match(/^svc\.([\w.:-]{1,80})$/)?.[1]; const file = slug ? services.logFile(slug) : null; if (!file) continue;
+        let offset = 0; try { offset = fs.statSync(file).size; } catch { /* not there yet */ }
+        s.logs.set(String(src), { file, offset });
+    }
+    if (m.t === 'unsub' && Array.isArray(m.logs)) for (const src of m.logs) s.logs.delete(String(src));
+    if (s.logs.size) startLogs();
+}
+export function event(deviceId, ev) { for (const s of socks) if (!deviceId || s.device.id === deviceId) sendTo(s, { t: 'event', ...ev }); }
+
+// Which surfaces a change touches.
+function touches(name, topics) {
+    if (topics.has('any') || name === 'home') return true;
+    if (name === 'approvals') return topics.has('approvals');
+    return topics.has('services');   // live/<project>, logs/<service>
+}
+// What a request changed, from its path (server.js: every successful non-GET request).
+export function topicOf(url) {
+    const p = String(url || '').split('?')[0];
+    if (/^\/api\/(elevate|handoffs?|schedules)/.test(p) || /^\/api\/app\/v1\/fn\/(elevate|handoff)\./.test(p)) return 'approvals';
+    if (/^\/api\/(servers|services|live|svc|portholerun|tunnels)/.test(p) || /^\/api\/app\/v1\/fn\/(svc|live|run|tunnel)\./.test(p)) return 'services';
+    if (/^\/api\/(shells|keepalive|power|activity)/.test(p) || /^\/api\/app\/v1\/fn\/(shell|box)\./.test(p)) return 'box';
+    if (/^\/api\/app\/v1\/(challenge|session|pair|signout)/.test(p) || /^\/api\/(login|logout|prefs|security)/.test(p)) return null;   // nothing a surface shows
+    return 'any';
+}
+let dirty = new Set(), flushTimer = null, flushing = false;
+export function changed(topic = 'any') {
+    if (!topic) return;
+    memo.clear(); memoAt = 0;   // a change makes the shared snapshot stale, whoever reads it next
+    if (!socks.size) return;
+    dirty.add(topic);
+    if (!flushTimer) flushTimer = setTimeout(flush, 400);
+}
+async function flush() {
+    flushTimer = null;
+    if (flushing) { flushTimer = setTimeout(flush, 1000); return; }
+    const topics = dirty; dirty = new Set(); if (!topics.size || !socks.size) return;
+    flushing = true; const t0 = Date.now(); let built = 0;
+    try {
+        for (const s of [...socks]) {
+            const dev = T.get(s.device.id); if (!dev) { socks.delete(s); continue; } s.device = dev;
+            for (const [name, old] of [...s.docs]) {
+                if (!touches(name, topics)) continue;
+                let doc; try { doc = await build(dev, name); built++; } catch { s.docs.delete(name); continue; }
+                if (doc.version === old.version) continue;
+                const ops = diff(old, doc);
+                if (JSON.stringify(ops).length < JSON.stringify(doc).length) sendTo(s, { t: 'patch', surface: name, from: old.version, to: doc.version, ops });
+                else sendTo(s, { t: 'surface', surface: name, version: doc.version, doc });
+                s.docs.set(name, doc);
+            }
+            if (topics.has('any') || topics.has('services')) { try { const h = (await F.list(dev)).hash; if (h !== s.fnHash) { s.fnHash = h; sendTo(s, { t: 'functions', hash: h }); } } catch { /* next time */ } }
+        }
+    } finally {
+        flushing = false;
+        const ms = Date.now() - t0; if (ms > 1500) log('app', `surface update took ${ms} ms (${built} built, topics ${[...topics].join(',')})`);
+    }
+}
+// Logs: by file size, new bytes only (at most 64 KB a round), every 2 s while someone subscribes.
+let logTimer = null;
+function startLogs() {
+    if (logTimer) return;
+    logTimer = setInterval(() => {
+        let any = false;
+        for (const s of socks) for (const [src, st] of s.logs) {
+            any = true; let size = 0; try { size = fs.statSync(st.file).size; } catch { continue; }
+            if (size < st.offset) { st.offset = size; continue; }   // rotated or truncated
+            if (size === st.offset) continue;
+            const from = Math.max(st.offset, size - 64 * 1024); const buf = Buffer.alloc(size - from);
+            try { const fd = fs.openSync(st.file, 'r'); try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); } } catch { continue; }
+            st.offset = size;
+            const lines = buf.toString('utf8').split('\n').filter(l => l.trim()).map(l => l.slice(0, 400)).slice(-200);
+            if (lines.length) sendTo(s, { t: 'event', kind: 'log', source: src, lines });
+        }
+        if (!any) { clearInterval(logTimer); logTimer = null; }
+    }, 2000);
+    logTimer.unref?.();
+}
+// Once a minute, only while a phone is connected: a cheap signature of what nobody announces (servers dying, shells
+// ending, keep-alive running out). A full rebuild happens only if it changed, and at most every 10 minutes regardless.
+let safety = null, lastSig = '', lastFull = 0;
+async function signature() {
+    let sessions = ''; try { sessions = shellsMod ? String(await shellsMod.tmux('list-sessions', '-F', '#{session_name}')).split('\n').sort().join(',') : ''; } catch { /* no tmux server */ }
+    const k = activity.keepAlive();
+    return [services.aliveSignature(), sessions, elevate.pending().map(r => r.id).join(','), handoff.list({ status: 'proposed' }).map(h => h.id).join(','), k ? k.until : 0].join('|');
+}
+export function start() {
+    if (safety) return;
+    activity.onWorkingChange?.(() => changed('box'));
+    safety = setInterval(async () => {
+        if (!socks.size) return;
+        let sig = ''; try { sig = await signature(); } catch { sig = String(Date.now()); }
+        if (sig !== lastSig) { lastSig = sig; changed('any'); }
+        else if (Date.now() - lastFull > 10 * 60_000) { lastFull = Date.now(); changed('any'); }
+    }, 60_000);
+    safety.unref?.();
+}
+export const _socks = socks;

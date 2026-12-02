@@ -62,8 +62,13 @@ function launcher() {
     const prio = (() => { try { return os.getPriority(); } catch { return 0; } })();
     const pre = haveSystemd() ? ['systemd-run', '--quiet', '--scope', '--collect', `--unit=porthole-shells-${Date.now().toString(36)}`, '-p', 'CPUWeight=100', '-p', 'IOWeight=100', '--'] : [];
     if (prio < 0) out.push('nice', '-n', String(-prio));   // children at normal priority, not PlatOpypus's raised one
+    // ...and not PlatOpypus's OOM protection either (-900, inherited through systemd-run): under memory pressure the
+    // kernel must pick an agent or a build, never SSM, sshd or the system (2.30.3).
+    out.push('sh', '-c', `echo ${SHELL_OOM} > /proc/self/oom_score_adj 2>/dev/null; exec "$@"`, 'sh');
     return [...pre, ...out];
 }
+// PLATO_SHELL_OOM (oomguard.js): how killable shells are, set as each tmux server starts.
+const SHELL_OOM = (() => { const n = Number(process.env.PLATO_SHELL_OOM); return Number.isInteger(n) && n >= 0 && n <= 1000 ? n : 300; })();
 
 // Create a detached session. `command` is optional; without it the user's shell starts.
 export async function newSession(name, cwd, command, env = {}) {

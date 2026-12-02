@@ -190,6 +190,20 @@ check('a paired key sent again with different spare bits is still refused as alr
 const LV = await import('/opt/platopypus/server/lib/live.js');
 check('safe patterns pass; nested quantifiers, backreferences and long patterns do not', LV.safePattern('[a-z ]{1,20}') && LV.safePattern('\\d{3}-\\d{4}') && !LV.safePattern('(a+)+$') && !LV.safePattern('(\\w+\\s?)*') && !LV.safePattern('(a|b)\\1') && !LV.safePattern('a'.repeat(201)));
 
+// ---- v0.5: a tunnel to a port held by root needs approve + root; challenge:false only where nothing can escalate ----
+const fdefs = Object.fromEntries((await req('/api/app/v1/functions', { token, csrf: false })).data.functions.map(f => [f.id, f]));
+check('challenge:false on functions that can never need a signature, and never on ones that can', fdefs['box.keepAlive']?.challenge === false && fdefs['box.status']?.challenge === false && fdefs['shell.send']?.challenge === undefined && fdefs['svc.start']?.challenge === undefined && fdefs['tunnel.open']?.challenge === undefined && fdefs['box.powerOff']?.challenge === undefined);
+const { spawn } = await import('node:child_process');
+const rootSrv = spawn('python3', ['-m', 'http.server', '8977', '--bind', '127.0.0.1'], { stdio: 'ignore' });
+const agentSrv = spawn('python3', ['-c', "import os,pwd,http.server;u=pwd.getpwnam('agent');os.setgid(u.pw_gid);os.setuid(u.pw_uid);http.server.test(HandlerClass=http.server.SimpleHTTPRequestHandler,port=8978,bind='127.0.0.1')"], { stdio: 'ignore', cwd: '/tmp' });
+await new Promise(r => setTimeout(r, 1500));
+const keyFor = async port => (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'tunnel.open', inputs: { port } } })).data.key;
+check('a tunnel to a port root holds needs approve', await keyFor(8977) === 'approve');
+check('a tunnel to a port the agent user holds needs only confirm', await keyFor(8978) === 'confirm');
+check('a tunnel to a free port needs only confirm', await keyFor(8979) === 'confirm');
+check('a device not allowed to approve root cannot open a tunnel to a root port', await signedCall('tunnel.open', { port: 8977 }, P.ap).then(r => r.status === 403 && r.data.error?.code === 'approve_root_off'));
+rootSrv.kill(); agentSrv.kill();
+
 // ---- the box name ----
 await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
 check('the box name set in Security is what hello shows', (await req('/api/app/v1/hello', { csrf: false })).data.name === 'Test box');

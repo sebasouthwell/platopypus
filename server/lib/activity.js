@@ -70,7 +70,12 @@ export async function sample() {
         else if (p.hash !== hash) { p.hash = hash; p.changedAt = now; }
     }
     for (const k of [...panes.keys()]) if (!seen.has(k)) panes.delete(k);
+    const working = [...panes].filter(([, p]) => p.changedAt && now - p.changedAt < PANE_MS).map(([k]) => k).sort().join(',');
+    if (working !== lastWorking) { lastWorking = working; for (const fn of workingListeners) { try { fn(); } catch { /* listener */ } } }
 }
+let lastWorking = '';
+const workingListeners = [];
+export function onWorkingChange(fn) { workingListeners.push(fn); }
 let timer = null;
 export function start() { if (timer) return; sample().catch(() => {}); timer = setInterval(() => sample().catch(() => {}), 30_000); timer.unref?.(); }
 

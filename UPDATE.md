@@ -1142,6 +1142,15 @@ phone's Update button. Mechanism:
   phone's key next to the box key. PORTHOLE.md input patterns that could take exponential time are refused. Device keys
   are compared as bytes.
 
+- **2.30.3**: After an out-of-memory outage. The phone app's screens update only when something changes (they were
+  rebuilt every 3 s per connected phone, reading whole log files); one shared snapshot per update; logs tail new bytes
+  only, and the web page's log views read just the end of the file. Measured: an idle connected phone 3.4% CPU before,
+  0.1% now (the same as none). Shells, agents and their servers no longer inherit PlatOpypus's OOM protection: they are
+  what the kernel kills first. `PLATO_PROTECT` (/etc/platopypus.env; default `amazon-ssm-agent,ssh`) lists what must
+  survive, with `PLATO_PROTECT_SCORE` (-800) and `PLATO_SHELL_OOM` (300); install.sh writes systemd drop-ins and
+  PlatOpypus applies the scores to running processes every 5 minutes. Contract v0.5: a tunnel to a port root holds
+  needs approve + root; `challenge: false` on functions that can never need a signature.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

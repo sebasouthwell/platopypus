@@ -343,6 +343,22 @@ EOF
     printf '[Slice]\nMemoryLow=384M\n' > /etc/systemd/system/system.slice.d/platopypus.conf
     printf '[Service]\nNice=-5\nCPUWeight=500\nIOWeight=500\nMemoryLow=64M\nOOMScoreAdjust=-500\n' > /etc/systemd/system/nginx.service.d/platopypus.conf
     rm -f /etc/systemd/system/system.slice.d/porthole.conf /etc/systemd/system/nginx.service.d/porthole.conf
+    # The way back in must survive memory pressure: SSM (how the box is reached when the site is down) and sshd are the
+    # last things the OOM killer picks; shells and agents go first (server/lib/tmux.js). Applied to the running agent
+    # now, not by restarting it: updates themselves often arrive over SSM.
+    # PLATO_PROTECT in /etc/platopypus.env lists them (units or process names; default amazon-ssm-agent,ssh), with
+    # PLATO_PROTECT_SCORE (default -800). PlatOpypus also applies the scores to running processes (oomguard.js).
+    PROTECT_SCORE="${PLATO_PROTECT_SCORE:--800}"; case "$PROTECT_SCORE" in -[0-9]*|0) ;; *) PROTECT_SCORE=-800 ;; esac
+    rm -f /etc/systemd/system/*.service.d/platopypus-oom.conf
+    for name in $(printf '%s' "${PLATO_PROTECT-amazon-ssm-agent,ssh}" | tr ',' ' '); do
+        name="${name%.service}"
+        for u in "$name.service" "snap.$name.$name.service" $([ "$name" = ssh ] && echo sshd.service); do
+            if systemctl cat "$u" >/dev/null 2>&1; then
+                mkdir -p "/etc/systemd/system/$u.d"
+                printf '[Service]\nOOMScoreAdjust=%s\nMemoryLow=32M\n' "$PROTECT_SCORE" > "/etc/systemd/system/$u.d/platopypus-oom.conf"
+            fi
+        done
+    done
     systemctl daemon-reload
     # 2.0: the unit is platopypus.service. The 1.x unit file stays on disk (disabled) so a rollback to 1.x can start it.
     if systemctl is-enabled --quiet porthole 2>/dev/null; then systemctl disable porthole >/dev/null 2>&1 || true; fi

@@ -238,9 +238,21 @@ export function logs(slug, tail = 200) {
     const it = load().items[slug];
     if (!it) throw httpError(404, 'No such server.');
     if (!it.log) return '';
+    return tailLines(it.log, Math.min(Number(tail) || 200, 5000));
+}
+// Cheap: which registered servers are alive right now (no ss, no tmux): for change detection.
+export function aliveSignature() { return Object.values(load().items).map(it => `${it.slug}:${pidAlive(it.pid) ? 1 : 0}`).sort().join(','); }
+export function logFile(slug) { return load().items[slug]?.log || null; }
+// The last n lines of a file, reading only its end (logs can be hundreds of MB).
+export function tailLines(file, n) {
     try {
-        const lines = fs.readFileSync(it.log, 'utf8').split('\n');
-        return lines.slice(-Math.min(Number(tail) || 200, 5000)).join('\n');
+        const fd = fs.openSync(file, 'r');
+        try {
+            const size = fs.fstatSync(fd).size; const want = Math.min(size, 4 * 1024 * 1024, Math.max(64 * 1024, n * 400));
+            const buf = Buffer.alloc(want); fs.readSync(fd, buf, 0, want, size - want);
+            const lines = buf.toString('utf8').split('\n'); if (want < size) lines.shift();
+            return lines.slice(-n).join('\n');
+        } finally { fs.closeSync(fd); }
     } catch { return ''; }
 }
 

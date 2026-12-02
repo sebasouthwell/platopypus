@@ -51,6 +51,7 @@ import * as kitTools from './lib/kit/tools.js';
 import * as selfcheck from './lib/selfcheck.js';
 import * as handoff from './lib/handoff.js';
 import * as devices from './lib/devices.js';
+import * as oomguard from './lib/oomguard.js';
 import * as fnReg from './lib/functions.js';
 import * as surfacesLib from './lib/surfaces.js';
 import * as workspaces from './lib/kit/workspaces.js';
@@ -152,6 +153,8 @@ const RUNNING_VERSION = (() => { try { return JSON.parse(fs.readFileSync(new URL
 
 function send(res, status, body, headers = {}) {
     if (res.auditHook && status < 300) { try { res.auditHook(body); } catch { /* never block the reply */ } }
+    // The phone app's screens update when something changed, not on a timer (surfaces.js).
+    if (status < 300 && res.req && res.req.method !== 'GET') { try { surfacesLib.changed(surfacesLib.topicOf(res.req.url)); } catch { /* never block the reply */ } }
     const data = typeof body === 'string' ? body : JSON.stringify(body);
     // Apps whose web views keep a cache (web/appcache.js) get an ETag: an unchanged answer comes back as 304, no body.
     const rq = res.req; if (status === 200 && rq && rq.method === 'GET' && typeof body !== 'string' && /^\/api\/(jobs|cases|research|lab|prompts|schedules|addons)(\/|$|\?)/.test(rq.url || '')) {
@@ -1326,12 +1329,14 @@ setInterval(() => zoned.ensure().catch(e => console.error(e)), 60_000);
 // Alerts: audit lines (root requests, links, credential use, new connections), sign-ins, crashed servers, commits.
 audit.onRecord(alerts.fromAudit);
 auth.events.on('signin', alerts.fromAuth);
+// Under memory pressure the kernel takes shells and agents first, never the protected list (PLATO_PROTECT): oomguard.js.
+oomguard.start();
 
 // ---------- the phone app (server/lib/devices.js, functions.js, surfaces.js; docs/APP-API.md) ----------
 fnReg.setup({ shells, agents, version: () => RUNNING_VERSION });
 surfacesLib.setup({ shells, title: () => devices.boxName() });
 surfacesLib.start();
-fnReg.onJob((deviceId, ev) => surfacesLib.event(deviceId, ev));
+fnReg.onJob((deviceId, ev) => { surfacesLib.event(deviceId, ev); if (ev.state !== 'running') surfacesLib.changed('any'); });
 activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => surfacesLib.event(null, { kind: 'toast', text: 'The box is idle and will power off in about 5 minutes. Keep it on?', fn: 'box.keepAlive' }) });
 // Every error on /api/app/v1 is {ok:false, error:{code, message, field?, retry?}}.
 function appError(res, e) {

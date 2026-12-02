@@ -1,4 +1,4 @@
-# The phone app API (contract v0.4: connecting, functions, surfaces, stream)
+# The phone app API (contract v0.5: connecting, functions, surfaces, stream)
 
 The PlatOpypus iOS app talks to the box through `/api/app/v1/*` and one WebSocket, `/ws/app/v1`. Code:
 `server/lib/devices.js`, `server/lib/functions.js`, `server/lib/surfaces.js`, routes in `server/server.js` (`appApi`, `appSocket`), the Allow page
@@ -56,7 +56,8 @@ Every error on `/api/app/v1` is `{ok:false, error:{code, message, field?, retry?
 `GET /api/app/v1/functions` → `{hash, functions:[{id, title, subtitle?, icon, source, scope, confirm?, destructive?,
 inputs, result, longRunning?, root?}]}`, only what this device's scopes allow (root functions only with approveRoot).
 Inputs: `{name, label, type: string|integer|boolean|enum|text|secret, required, default?, options?:[{value,label}],
-dynamic?, min?, max?, maxLength?, pattern?}`. `GET /api/app/v1/options/<dynamic>` → `{options, ttl}`.
+dynamic?, min?, max?, maxLength?, pattern?}`. `challenge: false` marks a function whose key can only be `none`
+(the app may skip the challenge); without it, challenge first. `GET /api/app/v1/options/<dynamic>` → `{options, ttl}`.
 
 `POST /api/app/v1/fn/<id>` `{inputs}`; when the challenge says `confirm` or `approve`, add `{nonce, ts, sig}`, nonce
 from `challenge` with `purpose:"fn", fn:<id>, inputs`, sig over
@@ -73,7 +74,7 @@ Built-ins: `box.status`, `box.keepAlive` (hours 1–24), `box.keepAliveClear`, `
 `svc.start|stop|restart` (stop, and any live service, need act.confirm; starting or restarting a server that runs as
 root needs approve + root), `svc.logs` (→ surface `logs/<name>`), `shell.new` (act.confirm; always the agent user, plain
 shells too; → open `shell/<name>`), `shell.send` (act.confirm to an agent-user shell, approve + root to a root shell),
-`tunnel.open` (act.confirm; never PlatOpypus's own port), `tunnel.close`, `elevate.decide` (approve, root; deny takes
+`tunnel.open` (act.confirm; approve + root when root holds the port; never PlatOpypus's own port), `tunnel.close`, `elevate.decide` (approve, root; deny takes
 the confirm key), `handoff.approve` (approve; decline takes the confirm key). Projects: `live.<project>.<service>.start|stop|restart|logs|action.<n>|group.<g>.<n>` from
 PORTHOLE.md (act, or act.confirm when the action confirms, restarts or stops first; approve when the service runs as
 root; a group action's `item` comes from the dynamic list `live.<project>.<service>.group.<g>`, `__all` where allowed).
@@ -89,10 +90,25 @@ version)), sent as the ETag; `If-None-Match` gives 304. Every node has an id uni
 the device cannot call are left out. `GET /api/app/v1/manifest` → `{box, seq, functions, surfaces:{name: version}, tabs:[{surface, title, icon}]}`. No floats
 anywhere: chart points are integers, progress is an integer percent or null.
 
-On `/ws/app/v1`, box frames carry `seq` (per process): `hello` (with the manifest), `patch` (`from` and `to` are
-versions; RFC 6902 ops into the document at `from`), `surface` (the whole document when smaller), `functions` (new hash),
-`event` (`job`, `toast`, `log`), `hb`. The box patches only surfaces this device has fetched. `{"t":"sub","logs":["svc.<slug>"]}`
-streams a log node's new lines.
+On `/ws/app/v1`, box frames carry `seq` (per process): `hello` (always with the manifest), `patch` (`from` and `to`
+are versions; RFC 6902 ops into the document at `from`), `surface` (the whole document when smaller), `functions` (new
+hash), `event` (`job`, `toast`, `log`), `hb`. The box follows the surfaces this device fetched (the last 12) and sends
+something only when one really changed.
+
+**Updates are change-driven, never polled** (2.30.3). A surface is rebuilt only when something it shows changed: a
+request that changed something (from the app, the web page or an agent's CLI), a long-running call finishing, agents
+starting or stopping work, or a once-a-minute check of a cheap signature (servers alive, tmux sessions, approvals
+waiting, keep-alive) for what nobody announces. One snapshot of the box is shared by every surface and device built in
+the same moment. A connected phone costs nothing while nothing changes. Surfaces hold no relative times ("3 min ago"):
+times are clock times, so versions change only with content.
+
+Logs: `{"t":"sub","logs":["svc.<slug>"]}` (at most 10) and `unsub`. The box checks the file size every 2 s and sends
+only new lines as `event` kind `log` (at most 200 per frame); the log node's `initial` holds the last lines at build
+time, read from the end of the file.
+
+The app should GET a surface on first open, on pull to refresh, or when a patch does not apply (at most one in flight
+per surface, one stale refetch per surface per 10 s); the manifest on a seq gap; functions when the hash changes;
+options when a picker opens (honour ttl); reconnect with backoff 1 s … 60 s.
 
 Owner activity: `{"t":"hb","fg":true}` and any call mark the owner as present. The box answers "do not power off" for
 15 minutes after that; idle within 30 minutes of it, it first sends a toast (with `box.keepAlive`) and waits 5 more
