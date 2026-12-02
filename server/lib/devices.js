@@ -80,7 +80,8 @@ export function canonical(v) {
 let devices = null;
 function load() { if (!devices) { try { devices = JSON.parse(fs.readFileSync(listFile, 'utf8')); } catch { devices = {}; } } return devices; }
 function save() { writeSecret(listFile, JSON.stringify(load(), null, 2)); }
-const view = d => ({ id: d.id, name: d.name, model: d.model, os: d.os, appVersion: d.appVersion, scopes: d.scopes, approveRoot: !!d.approveRoot, created: d.created, lastSeen: d.lastSeen, allowedFrom: d.allowedFrom || '', key: fingerprint(Buffer.from(d.sigPub, 'base64url')) });
+const view = d => ({ id: d.id, name: d.name, model: d.model, os: d.os, appVersion: d.appVersion, scopes: d.scopes, approveRoot: !!d.approveRoot, created: d.created, lastSeen: d.lastSeen, allowedFrom: d.allowedFrom || '', push: d.push ? { env: d.push.env, at: d.push.at } : null, key: fingerprint(Buffer.from(d.sigPub, 'base64url')) });
+export function setPush(id, push) { const d = load()[id]; if (!d) return; if (push) d.push = push; else delete d.push; save(); }
 export function list() { return Object.values(load()).map(view).sort((a, b) => b.created - a.created); }
 export function get(id) { return load()[id] || null; }
 

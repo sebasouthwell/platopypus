@@ -58,6 +58,11 @@ const slugPart = s => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').repl
 const I = (name, label, type = 'string', extra = {}) => ({ name, label, type, required: extra.required !== false, ...extra });
 const ago = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
+// ---------- terminal tickets: one use, 30 s, for one device and one shell ----------
+const tickets = new Map();
+function issueTicket(deviceId, shell) { const now = Date.now(); for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k); const ticket = crypto.randomBytes(32).toString('base64url'); const exp = now + 30_000; tickets.set(ticket, { deviceId, shell: String(shell), exp }); return { ticket, exp }; }
+export function takeTicket(ticket, deviceId, shell) { const t = tickets.get(String(ticket || '')); tickets.delete(String(ticket || '')); return !!t && t.exp >= Date.now() && t.deviceId === deviceId && t.shell === String(shell); }
+
 // ---------- dynamic options ----------
 const OPTIONS = {
     'svc.list': async () => (await services.list()).map(s => ({ value: s.slug, label: `${s.name || s.slug}${s.alive ? '' : ' (stopped)'}` })),
@@ -116,6 +121,11 @@ async function builtins() {
             } },
         { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent', inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
             run: async ({ shell, text }) => { if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.'); await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: `Sent to ${shell}` }; } },
+        // A terminal in the app: the call (signed like shell.send: confirm for an agent-user shell, approve + root for a
+        // root one) returns a one-time ticket; /ws/app/v1/shell/<name> opens with it (server.js appTerminal).
+        { id: 'shell.attach', title: 'Open a terminal', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+            inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' })],
+            run: async ({ shell }, device) => { const t = issueTicket(device.id, shell); return { open: `shell/${shell}`, data: { ticket: t.ticket, expires: t.exp, socket: `/ws/app/v1/shell/${encodeURIComponent(shell)}` } }; } },
         { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', rootFor: async ({ port }) => portIsRoot(port), inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
             run: async ({ port }) => { const t = await tunnels.create({ port }); return { toast: t.url ? `Open at ${t.url}` : 'Tunnel opening', data: { url: t.url || null } }; } },
         { id: 'tunnel.close', title: 'Close a tunnel', icon: 'xmark.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Tunnel', 'enum', { dynamic: 'tunnel.list' })], run: async ({ port }) => { await tunnels.close(Number(port)); return { toast: `Tunnel on port ${port} closed` }; } },
@@ -259,12 +269,12 @@ export async function call(device, id, body = {}) {
         const job = { id: `j${crypto.randomBytes(5).toString('hex')}`, title: f.title };
         jobs.set(job.id, { device: device.id, fn: f.id, title: f.title, state: 'running', at: t0 });
         jobEvents(device.id, { kind: 'job', job: job.id, state: 'running', text: f.title });
-        f.run(v).then(r => { jobUpdate(job.id, { state: 'done', text: r?.toast || 'Done', result: r || null }); finish(r); jobEvents(device.id, { kind: 'job', job: job.id, state: 'done', text: r?.toast || 'Done', result: r || null }); },
+        f.run(v, device).then(r => { jobUpdate(job.id, { state: 'done', text: r?.toast || 'Done', result: r || null }); finish(r); jobEvents(device.id, { kind: 'job', job: job.id, state: 'done', text: r?.toast || 'Done', result: r || null }); },
             e => { jobUpdate(job.id, { state: 'failed', text: String(e.message).split('\n').pop().slice(0, 300) }); note('app-call-failed'); log('app', `${f.id} failed: ${e.message}`); jobEvents(device.id, { kind: 'job', job: job.id, state: 'failed', text: String(e.message).split('\n').pop().slice(0, 300) }); });
         setTimeout(() => jobs.delete(job.id), 3600_000).unref?.();
         return { ok: true, job, toast: `${f.title}…` };
     }
-    try { return finish(await f.run(v)); }
+    try { return finish(await f.run(v, device)); }
     catch (e) { if (f.scope !== 'read') note('app-call-failed'); if (!e.code) { e.code = e.status === 409 ? 'state' : e.status && e.status < 500 ? (e.status === 404 ? 'state' : 'bad_input') : 'failed'; if (!e.status || e.status >= 500) e.status = 502; } throw e; }
 }
 export { ago };

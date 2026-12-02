@@ -115,6 +115,26 @@ Owner activity: `{"t":"hb","fg":true}` and any call mark the owner as present. T
 15 minutes after that; idle within 30 minutes of it, it first sends a toast (with `box.keepAlive`) and waits 5 more
 minutes before saying yes.
 
+## Terminals
+
+`shell.attach {shell}` (act.confirm; approve + root for a root shell, like `shell.send`) returns
+`{open:"shell/<name>", data:{ticket, expires, socket:"/ws/app/v1/shell/<name>"}}`. The ticket works once, for 30 s, for
+this device and shell. On the socket, the first frame is `{"t":"auth","token","ticket","cols","rows"}` (within 5 s), then
+`{"type":"ready"}`; after that it is the web terminal's protocol: binary output, input as binary or
+`{"type":"input","data"}`, `{"type":"resize","cols","rows"}`, `{"type":"ping"}` → pong, `{"type":"exit","code"}`.
+Closed with 4401 (bad token or ticket) or 4001 (device removed).
+
+## Push
+
+`POST /api/app/v1/push/register {apnsToken, env: sandbox|production, mode: "direct"}`, `push/unregister`, and
+`push/test` (sends a test notification; always returns the sealed payload). A notification is the JCS of
+`{title, body, thread?, category?, actions?:[{fn,title,inputs?}], open?, source}` padded with spaces to 256-byte buckets,
+sealed with ChaCha20-Poly1305 under HKDF-SHA256(X25519(B_kx, D_kx), salt SHA-256(transcript), "plato push v1"), associated
+data `deviceId|id|ts`, and signed by the box key over `id|ts|sha256hex(ct)`: `p = {v:1, id, ts, ct, sig}`. Apple sees
+"New notification" only (mutable-content: the app's extension decrypts). Sent for each alert kind that is on: root
+requests (Deny/Allow actions), hand-offs (Decline/Approve), the auto-stop warning (Keep on 1 h). APNs key in the Vault,
+general scope: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (the app's bundle id).
+
 The box name the app shows is set in More, Security (else `PLATO_BOX_NAME`, else the host name); it is display only.
 
 ## Testing

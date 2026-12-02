@@ -54,6 +54,7 @@ import * as devices from './lib/devices.js';
 import * as oomguard from './lib/oomguard.js';
 import * as fnReg from './lib/functions.js';
 import * as surfacesLib from './lib/surfaces.js';
+import * as pushLib from './lib/push.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -1253,6 +1254,7 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 const appWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+const termWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
     // The phone app's socket: the first frame must be {"t":"auth","token"} within 5 seconds.
@@ -1260,6 +1262,12 @@ server.on('upgrade', (req, socket, head) => {
         if (auth.hasSessionCookie(req) || !auth.originAllowed(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
         return appWss.handleUpgrade(req, socket, head, ws => appSocket(ws, req));
     }
+    // A terminal for the phone app: first frame {"t":"auth","token","ticket","cols","rows"}, the ticket from shell.attach.
+    { const tm = url.pathname.match(/^\/ws\/app\/v1\/shell\/([^/]{1,80})$/);
+      if (tm) {
+          if (auth.hasSessionCookie(req) || !auth.originAllowed(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+          return termWss.handleUpgrade(req, socket, head, ws => appTerminal(ws, req, decodeURIComponent(tm[1])));
+      } }
     const m = url.pathname.match(/^\/ws\/shell\/([^/]+)$/);
     if (!m || !auth.authenticate(req) || auth.authenticate(req).agent || !auth.originAllowed(req)) {
         log('ws', `rejected upgrade from ${auth.clientAddr(req)} for ${url.pathname}`);
@@ -1344,7 +1352,12 @@ fnReg.setup({ shells, agents, version: () => RUNNING_VERSION });
 surfacesLib.setup({ shells, title: () => devices.boxName() });
 surfacesLib.start();
 fnReg.onJob((deviceId, ev) => { surfacesLib.event(deviceId, ev); if (ev.state !== 'running') surfacesLib.changed('any'); });
-activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => surfacesLib.event(null, { kind: 'toast', text: 'The box is idle and will power off in about 5 minutes. Keep it on?', fn: 'box.keepAlive' }) });
+activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => {
+    surfacesLib.event(null, { kind: 'toast', text: 'The box is idle and will power off in about 5 minutes. Keep it on?', fn: 'box.keepAlive' });
+    pushLib.sendAll({ title: 'Box going idle', body: 'Nothing is working and it will power off in about 5 minutes.', category: 'autostop', thread: 'box', source: 'box', collapse: 'autostop', actions: [{ fn: 'box.keepAlive', title: 'Keep on 1 h', inputs: { hours: 1 } }] }).catch(() => {});
+} });
+// Alerts also go to the phone app, end-to-end encrypted (push.js), with the same per-kind switches.
+alerts.setPushHook((kind, text, extra) => { const [first, ...rest] = String(text).split('\n'); return pushLib.sendAll({ title: first.slice(0, 120), body: rest.join('\n'), category: kind, thread: kind, source: 'box', open: extra.open || 'home', actions: extra.actions }); });
 // Every error on /api/app/v1 is {ok:false, error:{code, message, field?, retry?}}.
 function appError(res, e) {
     const status = e.status || 500;
@@ -1384,6 +1397,10 @@ async function appApi(req, res, p, method) {
         const d = who.device;
         if (r === 'me' && method === 'GET') return send(res, 200, { deviceId: d.id, name: d.name, scopes: d.scopes, approveRoot: !!d.approveRoot, box: { name: devices.boxName(), ...devices.boxPublic(), version: RUNNING_VERSION } });
         if (r === 'signout' && method === 'POST') { devices.signOut(who.token); return send(res, 200, { ok: true }); }
+        if (r === 'push/register' && method === 'POST') return send(res, 200, pushLib.register(d, await readJson(req, 4096)));
+        if (r === 'push/unregister' && method === 'POST') return send(res, 200, pushLib.unregister(d));
+        // A test notification; the sealed payload comes back too, so the app can test decrypting without APNs.
+        if (r === 'push/test' && method === 'POST') { const m = { title: 'PlatOpypus test', body: `Push works on ${devices.boxName()}.`, category: 'test', source: 'box', open: 'home' }; const res2 = d.push?.token ? await pushLib.sendTo(d, m) : { sent: false, reason: 'not registered' }; return send(res, 200, { ...res2, payload: res2.payload || pushLib.seal(d, m) }); }
         if (r === 'functions' && method === 'GET') return send(res, 200, await fnReg.list(d));
         if (r === 'manifest' && method === 'GET') return send(res, 200, await surfacesLib.manifest(d, surfacesLib.nextSeq()));
         { const jm = r.match(/^job\/(j[0-9a-f]{10})$/); if (jm && method === 'GET') return send(res, 200, await fnReg.job(d, jm[1], Number(new URL(req.url, 'http://x').searchParams.get('wait')) || 0)); }
@@ -1400,6 +1417,35 @@ async function appApi(req, res, p, method) {
     } catch (e) {
         return appError(res, e);
     }
+}
+// The terminal itself speaks the web terminal's protocol: binary frames out; input as binary or {type:"input",data};
+// {type:"resize",cols,rows}; {type:"ping"} → pong; {type:"exit",code} when the shell ends. Removing the device closes it.
+function appTerminal(ws, req, name) {
+    let proc = null, device = null;
+    const t = setTimeout(() => { if (!device) ws.close(4401, 'auth first'); }, 5000);
+    ws.on('message', async (raw, isBinary) => {
+        if (!device) {
+            let m; try { m = JSON.parse(raw.toString('utf8')); } catch { return ws.close(4400, 'not json'); }
+            const who = m?.t === 'auth' ? devices.fromToken(m.token) : null;
+            if (!who || !fnReg.takeTicket(m.ticket, who.device.id, name)) { auth.recordFailure(req, 'device terminal'); return ws.close(4401, 'bad token or ticket (call shell.attach first)'); }
+            device = who.device; clearTimeout(t); devices.attach(device.id, ws);
+            try { proc = await shells.attach(name, m.cols, m.rows); } catch (err) { try { ws.send(JSON.stringify({ type: 'error', message: err.message })); } catch { /* closing */ } return ws.close(1008, String(err.message).slice(0, 100)); }
+            audit.record('activity', 'app-terminal', { actor: `device ${device.name}`, id: device.id, via: 'app', what: `terminal on shell ${name} (${shells.shellMeta(name)?.runAs || 'root'})` });
+            log('ws', `device ${device.name} attached to "${name}"`);
+            proc.onData(data => { if (ws.readyState === ws.OPEN) ws.send(Buffer.from(data, 'utf8'), { binary: true }); });
+            proc.onExit(({ exitCode }) => { if (ws.readyState === ws.OPEN) { ws.send(JSON.stringify({ type: 'exit', code: exitCode })); ws.close(1000, 'detached'); } });
+            return ws.send(JSON.stringify({ type: 'ready', shell: name }));
+        }
+        if (!devices.get(device.id)) return ws.close(4001, 'device removed');
+        if (!proc) return;
+        if (isBinary) { proc.write(raw.toString('utf8')); return; }
+        let msg; try { msg = JSON.parse(raw.toString('utf8')); } catch { return; }
+        if (msg.type === 'input' && typeof msg.data === 'string') proc.write(msg.data);
+        else if (msg.type === 'resize') proc.resize(shells.clampInt(msg.cols, 20, 500, 80), shells.clampInt(msg.rows, 5, 300, 24));
+        else if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+    });
+    ws.on('close', () => { clearTimeout(t); if (proc) { try { proc.kill(); } catch { /* gone */ } log('ws', `device detached from "${name}"`); } });
+    ws.on('error', () => ws.close());
 }
 function appSocket(ws, req) {
     let device = null, sock = null;

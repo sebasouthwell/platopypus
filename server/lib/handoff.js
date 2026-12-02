@@ -66,7 +66,7 @@ export function propose(shell, b) {
     d.items.push(h); d.items = d.items.slice(-300); save(d);
     log('handoff', `proposed ${id} for ${APPS[app]} from ${from.project || from.cwd}: ${title}`);
     record('activity', 'handoff-proposed', { actor: `shell "${from.shell || '?'}"`, cwd: from.cwd, what: `${APPS[app]}: ${title}` });
-    try { alerts.notify('handoff', `An agent${from.project ? ` in ${from.project}` : ''} proposes work for ${APPS[app]}: ${title}. Approve or decline it there.`, { key: id, quietMs: 0 }); } catch { /* alerts off */ }
+    try { alerts.notify('handoff', `An agent${from.project ? ` in ${from.project}` : ''} proposes work for ${APPS[app]}: ${title}. Approve or decline it there.`, { push: { open: 'approvals', actions: [{ fn: 'handoff.approve', title: 'Decline', inputs: { id, decision: 'decline' } }, { fn: 'handoff.approve', title: 'Approve', inputs: { id, decision: 'approve' } }] }, key: id, quietMs: 0 }); } catch { /* alerts off */ }
     return `Proposed ${id} for ${APPS[app]}. It waits for the user to approve it in ${APPS[app]}; check with handoff status ${id}.`;
 }
 

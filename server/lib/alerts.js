@@ -158,11 +158,18 @@ async function pump() {
     } finally { pumping = false; }
 }
 
-// Queue an alert of a kind. key: alerts with the same key within `quietMs` are sent once.
-export function notify(kind, text, { key = null, quietMs = 10 * 60_000 } = {}) {
+// The phone app is a second channel (push.js): the same kinds and switches, whether or not Telegram is set up.
+let pushHook = null;
+export function setPushHook(fn) { pushHook = fn; }
+// Queue an alert of a kind. key: alerts with the same key within `quietMs` are sent once. push: extras for the phone
+// app's notification ({open, actions:[{fn,title,inputs}]}).
+export function notify(kind, text, { key = null, quietMs = 10 * 60_000, push = null } = {}) {
     try {
         const s = settings();
-        if (!s.ready || !s.on[kind] || s.pausedUntil) return false;
+        if (!s.on[kind] || s.pausedUntil) return false;
+        if (key) { const k = `push:${kind}:${key}`; const t = recent.get(k); if (!(t && Date.now() - t < quietMs)) { recent.set(k, Date.now()); if (pushHook) Promise.resolve().then(() => pushHook(kind, String(text), push || {})).catch(() => {}); } }
+        else if (pushHook) Promise.resolve().then(() => pushHook(kind, String(text), push || {})).catch(() => {});
+        if (!s.ready) return false;
         if (key) { const k = `${kind}:${key}`; const t = recent.get(k); if (t && Date.now() - t < quietMs) return false; recent.set(k, Date.now()); if (recent.size > 500) recent.delete(recent.keys().next().value); }
         queue.push({ kind, text: String(text) });
         pump();
@@ -171,10 +178,12 @@ export function notify(kind, text, { key = null, quietMs = 10 * 60_000 } = {}) {
 }
 
 // Send now and wait for it (the box may be stopped a moment later), instead of queueing.
-export async function notifyNow(kind, text) {
+export async function notifyNow(kind, text, { push = null } = {}) {
     try {
         const s = settings();
-        if (!s.ready || !s.on[kind] || s.pausedUntil) return false;
+        if (!s.on[kind] || s.pausedUntil) return false;
+        if (pushHook) await Promise.race([Promise.resolve(pushHook(kind, String(text), push || {})), new Promise(r => setTimeout(r, 6000))]).catch(() => {});
+        if (!s.ready) return false;
         await Promise.race([deliver(format(kind, text)), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
         return true;
     } catch { return false; }
@@ -193,7 +202,7 @@ const short = (s, n = 300) => { const t = String(s || ''); return t.length > n ?
 // Called for every new audit line (audit.onRecord).
 export function fromAudit(l) {
     if (l.type === 'elevate' && l.action === 'request' && !l.auto)
-        notify('root', `Root request${proj(l)}\n${l.actor || 'an agent'} wants to run:\n${short(l.cmd)}${l.reason ? `\nReason: ${short(l.reason, 200)}` : ''}\nOpen PlatOpypus to allow or deny (expires in 10 min).`);
+        notify('root', `Root request${proj(l)}\n${l.actor || 'an agent'} wants to run:\n${short(l.cmd)}${l.reason ? `\nReason: ${short(l.reason, 200)}` : ''}\nOpen PlatOpypus to allow or deny (expires in 10 min).`, { push: { open: 'approvals', actions: l.id ? [{ fn: 'elevate.decide', title: 'Deny', inputs: { id: l.id, decision: 'deny' } }, { fn: 'elevate.decide', title: 'Allow', inputs: { id: l.id, decision: 'allow' } }] : [] } });
     else if (l.type === 'activity' && (l.action === 'tunnel-start' || l.action === 'hostname-add') && l.actor !== 'phone')
         notify('link', `${l.action === 'tunnel-start' ? 'Public link opened' : 'Hostname added'}${proj(l)}\n${l.actor}: ${short(l.what, 200)}`, { key: `${l.action}:${l.what}` });
     else if (l.type === 'credential' && (l.action === 'agent-run' || l.action === 'agent-read'))

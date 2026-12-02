@@ -1156,6 +1156,11 @@ phone's Update button. Mechanism:
   runs (schedules, hand-offs, self-check) start and send an alert instead. App: `shell.new` answers 409 `low_memory`
   (field `force`); send `force: true` to start anyway.
 
+- **2.31.0**: Terminals and push for the phone app. `shell.attach` (confirm, or approve + root for a root shell) gives
+  a one-time ticket for `/ws/app/v1/shell/<name>`, the web terminal's protocol. Push: devices register their APNs token;
+  alerts (with the same per-kind switches, Telegram or not), root requests and hand-offs (with their buttons) and the
+  auto-stop warning reach the phone end-to-end encrypted, sent with the owner's APNs key from the Vault.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

@@ -30,7 +30,7 @@ function phone() {
     const raw = k => { const j = k.publicKey.export({ format: 'jwk' }); return Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]); };
     const sigPub = raw(sig), kxPub = Buffer.from(kx.publicKey.export({ format: 'jwk' }).x, 'base64url');
     const verifier = b64(crypto.randomBytes(48));
-    return { sig, cf, ap, sigPub: b64(sigPub), confirmPub: b64(raw(cf)), approvePub: b64(raw(ap)), kxPub: b64(kxPub), verifier, challenge: b64(sha(Buffer.from(verifier, 'ascii'))), dk: b64(sha(Buffer.concat([sigPub, kxPub]))), state: b64(crypto.randomBytes(16)), sign: text => b64(crypto.sign('sha256', Buffer.from(text, 'utf8'), { key: sig.privateKey, dsaEncoding: 'ieee-p1363' })) };
+    return { sig, cf, ap, kx, sigPub: b64(sigPub), confirmPub: b64(raw(cf)), approvePub: b64(raw(ap)), kxPub: b64(kxPub), verifier, challenge: b64(sha(Buffer.from(verifier, 'ascii'))), dk: b64(sha(Buffer.concat([sigPub, kxPub]))), state: b64(crypto.randomBytes(16)), sign: text => b64(crypto.sign('sha256', Buffer.from(text, 'utf8'), { key: sig.privateKey, dsaEncoding: 'ieee-p1363' })) };
 }
 
 // ---- a browser sign-in (the box-local token stands in for passkey + two-step: it is a full, fresh sign-in) ----
@@ -203,6 +203,50 @@ check('a tunnel to a port the agent user holds needs only confirm', await keyFor
 check('a tunnel to a free port needs only confirm', await keyFor(8979) === 'confirm');
 check('a device not allowed to approve root cannot open a tunnel to a root port', await signedCall('tunnel.open', { port: 8977 }, P.ap).then(r => r.status === 403 && r.data.error?.code === 'approve_root_off'));
 rootSrv.kill(); agentSrv.kill();
+
+// ---- terminals in the app: shell.attach (signed like shell.send) gives a one-time ticket for /ws/app/v1/shell/<name> ----
+{
+    const sa = await signedCall('shell.new', { agent: 'shell' }, P.cf); const tname = sa.data?.open?.replace(/^shell\//, '');
+    await req('/api/shells', { method: 'POST', cookie, body: { name: 'apptest-root2', kind: 'shell' } });
+    check('attaching to a root shell from a device without root approval is refused', await signedCall('shell.attach', { shell: 'apptest-root2' }, P.ap).then(r => r.status === 403 && r.data.error?.code === 'approve_root_off'));
+    const at = await signedCall('shell.attach', { shell: tname }, P.cf);
+    check('shell.attach on an agent-user shell, signed with the confirm key, gives a ticket and the socket path', at.status === 200 && at.data.data?.ticket && at.data.data.socket === `/ws/app/v1/shell/${tname}`, JSON.stringify(at.data).slice(0, 140));
+    const term = (ticket, input) => new Promise(resolve => {
+        const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/app/v1/shell/${encodeURIComponent(tname)}`); let out = ''; let ready = false;
+        ws.binaryType = 'arraybuffer';
+        ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token, ticket, cols: 100, rows: 30 }));
+        ws.onmessage = e => { if (typeof e.data === 'string') { const m = JSON.parse(e.data); if (m.type === 'ready') { ready = true; ws.send(JSON.stringify({ type: 'input', data: input })); } return; } out += Buffer.from(e.data).toString('utf8'); if (out.includes('app-terminal-ok')) { ws.close(); resolve({ ready, out }); } };
+        ws.onclose = e => resolve({ ready, out, code: e.code });
+        setTimeout(() => { ws.close(); resolve({ ready, out, timeout: true }); }, 8000);
+    });
+    const r1 = await term(at.data.data.ticket, 'echo app-terminal-$((40+2))-ok\r');
+    check('the terminal opens with the ticket, takes input and streams output', r1.ready && /app-terminal-42-ok/.test(r1.out), r1.timeout ? 'timeout' : String(r1.code || ''));
+    const r2 = await term(at.data.data.ticket, 'true\r');
+    check('a ticket works once', !r2.ready && r2.code === 4401, String(r2.code));
+    for (const nm of ['apptest-root2', tname].filter(Boolean)) await req(`/api/shells/${nm}`, { method: 'DELETE', cookie });
+}
+
+// ---- push: registered per device, sealed so only this phone can read it, signed by the box ----
+{
+    check('a bad APNs token is refused', await req('/api/app/v1/push/register', { method: 'POST', token, csrf: false, body: { apnsToken: 'nothex', env: 'sandbox' } }).then(r => r.status === 400 && r.data.error?.code === 'bad_input'));
+    const reg = await req('/api/app/v1/push/register', { method: 'POST', token, csrf: false, body: { apnsToken: 'ab'.repeat(32), env: 'sandbox', mode: 'direct' } });
+    check('push registers with an APNs token', reg.status === 200 && reg.data.env === 'sandbox');
+    check('the device list shows push on, never the token', await req('/api/devices', { cookie }).then(r => { const d = r.data.items.find(x => x.id === id); return d?.push?.env === 'sandbox' && !JSON.stringify(d).includes('abab'); }));
+    const pt = await req('/api/app/v1/push/test', { method: 'POST', token, csrf: false, body: {} });
+    const pl = pt.data.payload || {};
+    check('push/test without APNs keys says why and still returns the sealed payload', pt.status === 200 && pt.data.sent === false && /APNs|Vault|APNS/.test(pt.data.reason) && pl.v === 1 && /^n[0-9a-f]{16}$/.test(pl.id), pt.data.reason);
+    const ctBytes = Buffer.from(pl.ct, 'base64url');
+    const boxKey2 = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: hello.data.boxSig }, format: 'jwk' });
+    check('the payload is signed by the box key over id|ts|sha256(ct)', crypto.verify(null, Buffer.from(`${pl.id}|${pl.ts}|${crypto.createHash('sha256').update(ctBytes).digest('hex')}`), boxKey2, Buffer.from(pl.sig, 'base64url')));
+    const shared = crypto.diffieHellman({ privateKey: P.kx.privateKey, publicKey: crypto.createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: hello.data.boxKx }, format: 'jwk' }) });
+    const transcript = `plato-pair-v1|${id}|${P.sigPub}|${P.kxPub}|${hello.data.boxSig}|${hello.data.boxKx}`;
+    const key = Buffer.from(crypto.hkdfSync('sha256', shared, crypto.createHash('sha256').update(transcript).digest(), Buffer.from('plato push v1'), 32));
+    let plain = null; try { const d = crypto.createDecipheriv('chacha20-poly1305', key, ctBytes.subarray(0, 12), { authTagLength: 16 }); d.setAAD(Buffer.from(`${id}|${pl.id}|${pl.ts}`), { plaintextLength: ctBytes.length - 28 }); d.setAuthTag(ctBytes.subarray(ctBytes.length - 16)); plain = Buffer.concat([d.update(ctBytes.subarray(12, ctBytes.length - 16)), d.final()]); } catch (e) { plain = null; }
+    check('the phone decrypts it with its own X25519 key (HKDF of the pairing transcript, ChaCha20-Poly1305)', !!plain && plain.length % 256 === 0 && JSON.parse(plain.toString('utf8').trimEnd()).title === 'PlatOpypus test', plain ? `${plain.length} bytes` : 'decrypt failed');
+    const wrong = (() => { try { const d = crypto.createDecipheriv('chacha20-poly1305', key, ctBytes.subarray(0, 12), { authTagLength: 16 }); d.setAAD(Buffer.from(`dother|${pl.id}|${pl.ts}`), { plaintextLength: ctBytes.length - 28 }); d.setAuthTag(ctBytes.subarray(ctBytes.length - 16)); d.update(ctBytes.subarray(12, ctBytes.length - 16)); d.final(); return true; } catch { return false; } })();
+    check('a payload replayed to another device id fails to open', wrong === false);
+    check('push unregisters', await req('/api/app/v1/push/unregister', { method: 'POST', token, csrf: false, body: {} }).then(r => r.status === 200));
+}
 
 // ---- the box name ----
 await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
