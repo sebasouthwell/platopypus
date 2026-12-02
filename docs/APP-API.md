@@ -73,7 +73,8 @@ root). A call aimed at something that runs as root escalates: the challenge then
 Built-ins: `box.status`, `box.keepAlive` (hours 1–24), `box.keepAliveClear`, `box.powerOff` (act.confirm),
 `svc.start|stop|restart` (stop, and any live service, need act.confirm; starting or restarting a server that runs as
 root needs approve + root), `svc.logs` (→ surface `logs/<name>`), `shell.new` (act.confirm; always the agent user, plain
-shells too; → open `shell/<name>`), `shell.send` (act.confirm to an agent-user shell, approve + root to a root shell),
+shells too; → open `shell/<name>`; an agent when memory is low answers 409 `low_memory` with field `force`: send
+`force: true` to start anyway), `shell.send` (act.confirm to an agent-user shell, approve + root to a root shell),
 `tunnel.open` (act.confirm; approve + root when root holds the port; never PlatOpypus's own port), `tunnel.close`, `elevate.decide` (approve, root; deny takes
 the confirm key), `handoff.approve` (approve; decline takes the confirm key). Projects: `live.<project>.<service>.start|stop|restart|logs|action.<n>|group.<g>.<n>` from
 PORTHOLE.md (act, or act.confirm when the action confirms, restarts or stops first; approve when the service runs as

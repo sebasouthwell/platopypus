@@ -480,7 +480,13 @@ const server = http.createServer(async (req, res) => {
             }
             return send(res, 200, out);
         }
-        if (p === '/api/shells' && method === 'POST') return send(res, 201, await shells.create(await readJson(req)));
+        if (p === '/api/shells' && method === 'POST') {
+            const b = await readJson(req);
+            // An agent when memory is low: say so first (the page asks, then sends force); plain shells just start.
+            if (['agent', 'claude', 'remote-control'].includes(b.kind) && !b.oneshot && b.force !== true) { const w = oomguard.agentWarning(); if (w) return send(res, 409, { error: w.message, lowMemory: w }); }
+            delete b.force;
+            return send(res, 201, await shells.create(b));
+        }
         let m;
         if ((m = p.match(/^\/api\/shells\/([^/]+)\/mouse$/)) && (method === 'GET' || method === 'POST')) {
             const b = method === 'POST' ? await readJson(req, 1024) : {};
@@ -1331,6 +1337,7 @@ audit.onRecord(alerts.fromAudit);
 auth.events.on('signin', alerts.fromAuth);
 // Under memory pressure the kernel takes shells and agents first, never the protected list (PLATO_PROTECT): oomguard.js.
 oomguard.start();
+shells.onLowMemoryStart((name, session) => { const w = oomguard.agentWarning(); if (w) { log('oom', `unattended ${session || 'agent'} run ${name} started with ${w.availableMB} MB free`); alerts.notify('autostop', `Started an unattended ${session || 'agent'} run (${name}) while memory is low: ${w.availableMB} MB free of ${w.totalMB} MB, ${w.agents} agent processes running. Close agents you are not using.`, { key: 'low-memory', quietMs: 30 * 60_000 }); } });
 
 // ---------- the phone app (server/lib/devices.js, functions.js, surfaces.js; docs/APP-API.md) ----------
 fnReg.setup({ shells, agents, version: () => RUNNING_VERSION });

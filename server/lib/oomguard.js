@@ -40,5 +40,21 @@ export function apply() {
     if (prot || shells) log('oom', `${prot ? `${prot} protected process(es) set to ${protectScore}` : ''}${prot && shells ? '; ' : ''}${shells ? `${shells} shell process(es) set to ${shellScore} (killed first under memory pressure)` : ''}`);
     return { protected: prot, shells };
 }
+// ---------- before starting another agent ----------
+// Each agent (Claude Code, Codex, Cline, Antigravity) takes 100–250 MB and more while it works. Starting one when the
+// box has less than PLATO_AGENT_MIN_MB (default 500) available asks first; unattended runs go ahead and send an alert.
+const AGENT_COMMS = /^(claude|codex|\.?cline|agy|antigravity|gemini|opencode|qwen)$/;
+export function memory() {
+    const m = {}; try { for (const l of fs.readFileSync('/proc/meminfo', 'utf8').split('\n')) { const [k, v] = l.split(':'); if (v) m[k] = Number(v.trim().split(' ')[0]); } } catch { return null; }
+    let agents = 0; try { for (const d of fs.readdirSync('/proc')) { if (!/^\d+$/.test(d)) continue; try { if (AGENT_COMMS.test(fs.readFileSync(`/proc/${d}/comm`, 'utf8').trim())) agents++; } catch { /* gone */ } } } catch { /* no /proc */ }
+    return { availableMB: Math.round((m.MemAvailable || 0) / 1024), totalMB: Math.round((m.MemTotal || 0) / 1024), swapUsedMB: Math.round(((m.SwapTotal || 0) - (m.SwapFree || 0)) / 1024), agents };
+}
+export const agentMinMB = () => { const n = Number(process.env.PLATO_AGENT_MIN_MB); return Number.isInteger(n) && n >= 0 && n <= 65536 ? n : 500; };
+// null when there is room; otherwise { message, availableMB, totalMB, agents, minMB }.
+export function agentWarning() {
+    const m = memory(); const min = agentMinMB(); if (!m || !m.totalMB || min === 0 || m.availableMB >= min) return null;
+    return { ...m, minMB: min, message: `Memory is low: ${m.availableMB} MB free of ${m.totalMB} MB${m.agents ? ` with ${m.agents} agent process${m.agents === 1 ? '' : 'es'} running` : ''}${m.swapUsedMB > 100 ? `, ${m.swapUsedMB} MB in swap` : ''}. Another agent may push the box out of memory: close an agent you are not using first, or start it anyway.` };
+}
+
 let timer = null;
 export function start() { if (timer) return; setTimeout(apply, 5000); timer = setInterval(apply, 5 * 60_000); timer.unref?.(); }

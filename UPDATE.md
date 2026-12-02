@@ -1151,6 +1151,11 @@ phone's Update button. Mechanism:
   PlatOpypus applies the scores to running processes every 5 minutes. Contract v0.5: a tunnel to a port root holds
   needs approve + root; `challenge: false` on functions that can never need a signature.
 
+- **2.30.4**: A warning before starting another agent when memory is low (below `PLATO_AGENT_MIN_MB` available, default
+  500 MB): the page and the app say how much is free and how many agents run, and start it anyway if asked. Unattended
+  runs (schedules, hand-offs, self-check) start and send an alert instead. App: `shell.new` answers 409 `low_memory`
+  (field `force`); send `force: true` to start anyway.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

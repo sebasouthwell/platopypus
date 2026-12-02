@@ -66,7 +66,11 @@ export async function list() {
 
 export const scratchRoot = path.join(config.home, 'scratch');
 
+// Unattended agent runs (schedules, hand-offs, self-check) do not ask about memory; server.js reports them instead.
+let lowMemoryNote = null;
+export function onLowMemoryStart(fn) { lowMemoryNote = fn; }
 export async function create({ name, kind = 'shell', cwd = '', agent, yolo = false, resume = false, profile = 'default', login = false, scratch = false, runAs = null, session = null, firstPrompt = null, oneshot = false, model = '', ackClaude = false }) {
+    if (oneshot && lowMemoryNote) { try { lowMemoryNote(name, session); } catch { /* best effort */ } }
     if (oneshot) {
         if (kind !== 'agent' || !['claude', 'codex', 'cline', 'antigravity'].includes(agent)) throw httpError(400, 'One-shot runs need Claude Code, Codex, Cline or Antigravity.');
         if (!firstPrompt || !String(firstPrompt).trim()) throw httpError(400, 'One-shot runs need a message.');

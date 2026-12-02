@@ -30,6 +30,11 @@ async function api(path, { method = 'GET', body, raw = false, cache = null, relo
     if (res.status === 401 && !path.startsWith('/api/login')) { showLogin(); throw new ApiError(401, 'Signed out.'); }
     if (raw) return res;
     const data = await res.json().catch(() => ({}));
+    // Starting an agent while memory is low: ask, then start anyway if the person says so.
+    if (res.status === 409 && data.lowMemory && path === '/api/shells' && method === 'POST' && body && !body.force) {
+        if (await confirmDialog({ title: 'Memory is low', text: data.error, action: 'Start anyway' })) return api(path, { method, body: { ...body, force: true } });
+        throw new ApiError(409, 'Not started: memory is low.');
+    }
     if (!res.ok) throw new ApiError(res.status, data.error || res.statusText);
     return data;
 }

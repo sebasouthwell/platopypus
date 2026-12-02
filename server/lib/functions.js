@@ -27,6 +27,7 @@ import * as portholerun from './portholerun.js';
 import * as audit from './audit.js';
 import { available as agentUserAvailable } from './agentuser.js';
 import { safePattern } from './live.js';
+import { agentWarning as memoryWarning } from './oomguard.js';
 import * as alerts from './alerts.js';
 import { log } from './log.js';
 
@@ -102,8 +103,9 @@ async function builtins() {
         })),
         { id: 'svc.logs', title: 'Service logs', icon: 'doc.plaintext', source: 'box', scope: 'read', result: 'surface', inputs: [I('name', 'Service', 'enum', { dynamic: 'svc.list' })], run: async ({ name }) => ({ surface: `logs/${name}` }) },
         { id: 'shell.new', title: 'New shell', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open',
-            inputs: [I('agent', 'Agent', 'enum', { required: false, options: [{ value: 'shell', label: 'Plain shell' }, ...agents.map(a => ({ value: a.key, label: a.title }))], default: agents[0]?.key || 'shell' }), I('folder', 'Folder', 'enum', { required: false, dynamic: 'shell.folders', default: '' }), I('scratch', 'Throwaway folder', 'boolean', { required: false, default: false })],
-            run: async ({ agent = 'shell', folder = '', scratch = false }) => {
+            inputs: [I('agent', 'Agent', 'enum', { required: false, options: [{ value: 'shell', label: 'Plain shell' }, ...agents.map(a => ({ value: a.key, label: a.title }))], default: agents[0]?.key || 'shell' }), I('folder', 'Folder', 'enum', { required: false, dynamic: 'shell.folders', default: '' }), I('scratch', 'Throwaway folder', 'boolean', { required: false, default: false }), I('force', 'Start even if memory is low', 'boolean', { required: false, default: false })],
+            run: async ({ agent = 'shell', folder = '', scratch = false, force = false }) => {
+                if (agent !== 'shell' && !force) { const w = memoryWarning(); if (w) throw fnError(409, 'low_memory', w.message, 'force'); }
                 if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.');
                 // Never a root shell from the app: always the agent user, plain shells included.
                 if (!agentUserAvailable()) throw fnError(409, 'state', 'This box has no agent user, so the app cannot start shells (they would run as root). Set it up on the AI agents page.');
