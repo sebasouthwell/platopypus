@@ -1,0 +1,7 @@
+{
+  "route": "POST /api/shells (signed: confirm for an agent-user shell)",
+  "status": 409,
+  "body": {
+    "error": "A shell with that name already exists."
+  }
+}

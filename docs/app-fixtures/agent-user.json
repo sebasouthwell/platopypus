@@ -1,0 +1,30 @@
+{
+  "route": "GET /api/agent-user",
+  "status": 200,
+  "body": {
+    "available": true,
+    "user": "agent",
+    "home": "/home/agent",
+    "signedIn": {
+      "claude": true,
+      "codex": false,
+      "antigravity": false
+    },
+    "loginsMoved": {
+      "at": 1794404363170,
+      "stamp": "2026-11-11T13-39-22",
+      "items": [
+        ".claude",
+        ".claude.json",
+        ".codex",
+        ".gemini"
+      ],
+      "backup": "/root/.platopypus/migrate/logins-2026-11-11T13-39-22.tar.gz"
+    },
+    "rootLogins": [
+      ".claude",
+      ".agent-profiles",
+      ".codex"
+    ]
+  }
+}

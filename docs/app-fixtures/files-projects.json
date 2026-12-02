@@ -1,0 +1,20 @@
+{
+  "route": "GET /api/files?path=Projects",
+  "status": 200,
+  "body": {
+    "path": "Projects",
+    "items": [
+      {
+        "name": "hello",
+        "type": "dir",
+        "size": null,
+        "modified": 1794424811411.9265,
+        "hidden": false,
+        "symlink": false,
+        "icon": null
+      }
+    ],
+    "root": "/",
+    "home": "root"
+  }
+}

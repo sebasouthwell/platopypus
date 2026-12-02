@@ -1,0 +1,7 @@
+{
+  "route": "GET /api/shells/:n/mouse",
+  "status": 200,
+  "body": {
+    "mouse": false
+  }
+}

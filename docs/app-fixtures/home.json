@@ -1,0 +1,62 @@
+{
+  "route": "GET /api/home",
+  "status": 200,
+  "body": {
+    "host": "box",
+    "uptime": 46590.19,
+    "diskFree": 848592863232,
+    "counts": {
+      "shells": 2,
+      "links": 0,
+      "containers": 0
+    },
+    "claude": {
+      "version": "2.1.322 (Claude Code)",
+      "signedIn": true,
+      "remoteControl": false
+    },
+    "projects": [
+      {
+        "name": "agent",
+        "path": "home/agent",
+        "modified": 1796267620883,
+        "shells": [
+          {
+            "name": "fx-shell",
+            "kind": "shell",
+            "attached": false,
+            "created": 1796267620883
+          }
+        ],
+        "links": 0,
+        "repo": "local",
+        "running": []
+      },
+      {
+        "name": "Projects",
+        "path": "Projects",
+        "modified": 1796267620865,
+        "shells": [
+          {
+            "name": "fx-claude",
+            "kind": "agent",
+            "attached": false,
+            "created": 1796267620865
+          }
+        ],
+        "links": 0,
+        "repo": "local",
+        "running": []
+      },
+      {
+        "name": "hello",
+        "path": "Projects/hello",
+        "modified": 1794424811411.9265,
+        "shells": [],
+        "links": 0,
+        "repo": "local",
+        "running": []
+      }
+    ]
+  }
+}

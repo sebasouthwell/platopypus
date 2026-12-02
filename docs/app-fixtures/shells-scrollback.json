@@ -1,0 +1,6 @@
+{
+  "route": "GET /api/shells/:n/scrollback?lines=3000",
+  "status": 200,
+  "note": "Plain text (text/plain), the last N lines of the pane; body here is that text.",
+  "body": "agent@box:~$\n"
+}

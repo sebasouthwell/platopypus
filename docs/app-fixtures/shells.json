@@ -1,0 +1,49 @@
+{
+  "route": "GET /api/shells",
+  "status": 200,
+  "note": "Agent shells have agent (claude|codex|cline|antigravity) and status {state: working|waiting|idle, text}; plain shells have agent: null and no status. Agent rows open chat/<name>, plain rows the terminal.",
+  "body": [
+    {
+      "name": "fx-shell",
+      "kind": "shell",
+      "agent": null,
+      "yolo": false,
+      "resume": false,
+      "profile": null,
+      "scratch": false,
+      "runAs": "agent",
+      "session": null,
+      "security": null,
+      "cwd": "/home/agent",
+      "created": 1796267620883,
+      "attached": false,
+      "preview": [
+        "agent@box:~$"
+      ]
+    },
+    {
+      "name": "fx-claude",
+      "kind": "agent",
+      "agent": "claude",
+      "yolo": false,
+      "resume": false,
+      "profile": "default",
+      "scratch": false,
+      "runAs": "agent",
+      "session": null,
+      "security": null,
+      "cwd": "/Projects",
+      "created": 1796267620865,
+      "attached": false,
+      "preview": [
+        "❯ Try \"write a test for <filepath>\"",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)                      ✔ Update installed · Restart to update"
+      ],
+      "status": {
+        "state": "idle",
+        "text": "Idle"
+      }
+    }
+  ]
+}

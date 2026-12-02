@@ -1,0 +1,31 @@
+{
+  "route": "GET /api/quick",
+  "status": 200,
+  "body": {
+    "pins": [],
+    "recents": [
+      {
+        "kind": "action",
+        "project": "smoke-count",
+        "key": "«redacted»",
+        "action": "Who am I",
+        "group": null,
+        "item": null,
+        "itemLabel": null,
+        "code": 0,
+        "at": 1796267028869
+      },
+      {
+        "kind": "action",
+        "project": "smoke-count",
+        "key": "«redacted»",
+        "action": "Bump restart",
+        "group": null,
+        "item": null,
+        "itemLabel": null,
+        "code": 0,
+        "at": 1796267028551
+      }
+    ]
+  }
+}

@@ -147,7 +147,7 @@ export function challenge({ deviceId, purpose = 'session', fn = null, inputs = u
     if (purpose === 'fn' && !FN_RE.test(String(fn || ''))) throw httpError(400, 'Name the function this nonce is for.');
     // The web bridge: fn is "web:<METHOD>:<path>", inputs the JSON body (or the query, for a GET). Stored as a fn nonce.
     if (purpose === 'web') { if (!/^web:(GET|POST|PUT|PATCH|DELETE):\/api\/[\w./%:@~-]{1,200}$/.test(String(fn || ''))) throw httpError(400, 'fn: web:<METHOD>:<path>.'); purpose = 'fn'; }
-    sweep(); if ([...nonces.values()].filter(n => n.deviceId === d.id).length >= 20) throw httpError(429, 'Too many nonces waiting for this device.');
+    sweep(); if ([...nonces.values()].filter(n => n.deviceId === d.id).length >= 40) throw httpError(429, 'Too many nonces waiting for this device.');
     const inputsHash = purpose === 'fn' ? crypto.createHash('sha256').update(canonical(inputs ?? {}), 'utf8').digest('hex') : null;
     const nonce = b64(crypto.randomBytes(32)); nonces.set(nonce, { deviceId: d.id, purpose, fn: purpose === 'fn' ? fn : null, inputsHash, exp: Date.now() + NONCE_MS });
     return { nonce, ts: Date.now() };

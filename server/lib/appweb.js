@@ -32,6 +32,13 @@ function filePlace(rel) {
     if (within(real, FORBIDDEN()) || /(^|\/)(vault\.key|box\.key|token|security\.json|auth-sessions\.json|devices\.json|id_[a-z0-9]+|\.env)$/.test(real)) throw httpError(403, 'scope', 'That path is not reachable from the app.');
     return within(real, WORK()) ? 'ok' : 'outside';
 }
+function wholeFolderSafe(rel) {
+    let real; try { real = fs.realpathSync(files.resolveInRoot(String(rel || '.'))); } catch { return true; }
+    let st; try { st = fs.statSync(real); } catch { return true; } if (!st.isDirectory()) return true;
+    if (FORBIDDEN().some(f => f === real || f.startsWith(real === '/' ? '/' : real + path.sep))) throw httpError(403, 'scope', 'That folder holds files the app cannot reach; pick a folder inside it.');
+    return true;
+}
+const folderRule = (base, keys) => ctx => { for (const k of keys) { const v = ctx.query.get(k) ?? ctx.body?.[k]; if (v !== undefined) wholeFolderSafe(v); } return fileRule(base, keys)(ctx); };
 const fileRule = (base, keys) => ({ query, body }) => { let worst = 'ok'; for (const k of keys) { const v = query.get(k) ?? body?.[k]; if (v !== undefined && v !== null && filePlace(v) === 'outside') worst = 'outside'; } return worst === 'ok' ? base : base === 'read' || base === 'act' ? 'confirm' : base; };
 
 // ---------- shells ----------
@@ -59,8 +66,8 @@ const ROWS = [
     ['GET', /^\/api\/agent-user$/, 'read'],
     ['GET', /^\/api\/agents\/claude\/profiles$/, 'read'],
     ['POST', /^\/api\/agents\/claude\/profiles$/, 'confirm'],
-    ['GET', /^\/api\/projects\/profile$/, 'read'],
-    ['PUT', /^\/api\/projects\/profile$/, 'act'],
+    ['GET', /^\/api\/projects\/profile$/, fileRule('read', ['path', 'abs'])],
+    ['PUT', /^\/api\/projects\/profile$/, fileRule('act', ['path', 'abs'])],
     ['POST', /^\/api\/shells$/, newShellRule],
     ['DELETE', new RegExp(`^/api/shells/${S}$`), 'confirm'],
     ['GET', new RegExp(`^/api/shells/${S}/scrollback$`), ({ m }) => (shellRunsAsRoot(m[1]) ? 'confirm' : 'read')],
@@ -72,7 +79,7 @@ const ROWS = [
     ['GET', /^\/api\/files$/, fileRule('read', ['path'])],
     ['GET', /^\/api\/files\/icon$/, fileRule('read', ['path'])],
     ['GET', /^\/api\/files\/read$/, fileRule('read', ['path'])],
-    ['GET', /^\/api\/files\/download$/, fileRule('read', ['path'])],
+    ['GET', /^\/api\/files\/download$/, folderRule('read', ['path'])],
     ['POST', /^\/api\/files\/mkdir$/, fileRule('act', ['path'])],
     ['PUT', /^\/api\/files\/upload$/, fileRule('act', ['path'])],
     // 2. Home
@@ -132,6 +139,28 @@ const ROWS = [
     ['GET', /^\/api\/portholerun$/, 'read'],
     ['POST', /^\/api\/portholerun\/run$/, async ({ body }) => { try { const pl = await portholerun.plan(String(body?.abs || '')); return pl.runAs === 'service' || pl.runAs === 'agent' ? 'confirm' : 'approve'; } catch { return 'approve'; } }],
     ['POST', /^\/api\/portholerun\/stop$/, 'confirm'],
+    // 4. Files, git, projects
+    ['GET', /^\/api\/files\/zip(\/plan)?$/, folderRule('read', ['path'])],
+    ['PUT', /^\/api\/files\/write$/, fileRule('act', ['path'])],
+    ['POST', /^\/api\/files\/(create|rename)$/, fileRule('act', ['path'])],
+    ['POST', /^\/api\/files\/move$/, ctx => { fileRule('act', ['path', 'to'])(ctx); return 'confirm'; }],
+    ['POST', /^\/api\/files\/trash$/, ctx => { fileRule('act', ['path'])(ctx); return 'confirm'; }],
+    ['POST', /^\/api\/files\/transfer$/, ctx => { folderRule('read', ['path'])(ctx); return 'confirm'; }],   // a public one-time link
+    ['GET', /^\/api\/files\/transfers$/, 'read'],
+    ['GET', /^\/api\/prefs$/, 'read'],
+    ['PUT', /^\/api\/prefs$/, 'act'],
+    ['GET', /^\/api\/agent-ready$/, fileRule('read', ['path'])],
+    ['POST', /^\/api\/agent-ready$/, fileRule('act', ['path'])],
+    ['GET', /^\/api\/projects\/repo$/, fileRule('read', ['path', 'abs'])],
+    ['PUT', /^\/api\/projects\/repo$/, ctx => { fileRule('act', ['path', 'abs'])(ctx); return 'confirm'; }],
+    ['GET', /^\/api\/projects\/repo\/all$/, 'read'],
+    ['GET', /^\/api\/projects\/links$/, fileRule('read', ['path', 'abs'])],
+    ['POST', /^\/api\/projects\/upgrade$/, ctx => { fileRule('act', ['path', 'abs'])(ctx); return 'confirm'; }],
+    ['POST', /^\/api\/projects\/profile\/cve-checked$/, fileRule('act', ['path', 'abs'])],
+    ['GET', /^\/api\/git\/status$/, fileRule('read', ['path'])],
+    ['POST', /^\/api\/git\/(init|commit|push|pull|publish)$/, ctx => { fileRule('act', ['path'])(ctx); return 'confirm'; }],
+    ['POST', /^\/api\/git\/clone$/, ctx => { fileRule('act', ['dest'])(ctx); return 'confirm'; }],
+    ['GET', /^\/api\/github\/(account|repos|sshkey)$/, 'read'],
 ];
 // rule for a request, or null (not bridged). ctx: { query: URLSearchParams, body }
 export async function rule(method, p, ctx) {

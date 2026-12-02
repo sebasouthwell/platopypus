@@ -292,6 +292,12 @@ rootSrv.kill(); agentSrv.kill();
     check('running a command as a server is a root decision', await key('POST', '/api/servers/run', { name: 'x', cmd: ['true'] }) === 'approve' && (await webSigned('POST', '/api/servers/run', { name: 'x', cmd: ['true'] }, P.ap, { name: 'x', cmd: ['true'] })).data.error?.code === 'approve_root_off');
     check('docker run, compose up and app installs are root decisions', await key('POST', '/api/docker/run', {}) === 'approve' && await key('POST', '/api/docker/compose/x/up', {}) === 'approve' && await key('POST', '/api/docker/apps/x', {}) === 'approve');
     check('a tunnel to a free port takes the confirm key; closing one too', await key('POST', '/api/tunnels', { port: 8991 }) === 'confirm' && await key('DELETE', '/api/tunnels/8991', {}) === 'confirm');
+    // build order 4: files, git, projects
+    check('zipping or downloading a folder that holds protected files is refused', (await W(`/api/files/zip/plan?path=${encodeURIComponent('/')}`)).status === 403 && (await W(`/api/files/download?path=${encodeURIComponent('/root')}`)).status === 403);
+    check('zipping a work folder is fine', (await W(`/api/files/zip/plan?path=${encodeURIComponent('Projects')}`)).status === 200);
+    check('move, trash and public transfer links need a signature', await key('POST', '/api/files/move', { path: 'Projects/a', to: 'Projects/b' }) === 'confirm' && await key('POST', '/api/files/trash', { path: 'Projects/a' }) === 'confirm' && await key('POST', '/api/files/transfer', { path: 'Projects' }) === 'confirm');
+    check('a transfer link to a protected path is refused outright', (await W('/api/files/transfer', { method: 'POST', body: { path: '/root/.platopypus/vault.key' } })).status === 403);
+    check('git status reads; commit, push and clone take the confirm key', (await W(`/api/git/status?path=${encodeURIComponent('Projects')}`)).status !== 404 && await key('POST', '/api/git/push', { path: 'Projects/x' }) === 'confirm' && await key('POST', '/api/git/clone', { repo: 'x', dest: 'Projects/x' }) === 'confirm');
     check('code-server passwords are secrets', await W('/api/codeserver/password', { method: 'POST', body: {} }).then(r => r.status === 403 && r.data.error?.code === 'scope'));
 }
 

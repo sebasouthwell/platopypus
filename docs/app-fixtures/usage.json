@@ -1,0 +1,33 @@
+{
+  "route": "GET /api/usage",
+  "status": 200,
+  "body": {
+    "at": 1796267640555,
+    "box": {
+      "memTotal": 64263,
+      "memUsed": 4531,
+      "swapTotal": 16384,
+      "swapUsed": 0,
+      "load": [
+        0.23,
+        0.15,
+        0.16
+      ],
+      "cpus": 24
+    },
+    "shells": {
+      "fx-shell": {
+        "mem": 7,
+        "cpu": 0,
+        "procs": 2
+      },
+      "fx-claude": {
+        "mem": 305,
+        "cpu": 50,
+        "procs": 2
+      }
+    },
+    "servers": {},
+    "containers": {}
+  }
+}

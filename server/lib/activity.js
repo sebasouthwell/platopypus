@@ -79,6 +79,8 @@ const paneListeners = [];
 export function onPane(fn) { paneListeners.push(fn); }
 // The last screen of an agent shell, from the 30-second sample (no extra tmux call).
 export function paneText(name) { return panes.get(name)?.text || ''; }
+// Cheap: agent shells whose screen changed in the last 90 s, from the 30-second sample (no transcript walk, no tmux).
+export function workingQuick() { const now = Date.now(); return [...panes].filter(([, p]) => p.changedAt && now - p.changedAt < PANE_MS).map(([k]) => k); }
 const workingListeners = [];
 export function onWorkingChange(fn) { workingListeners.push(fn); }
 let timer = null;

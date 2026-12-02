@@ -471,7 +471,8 @@ async function handle(req, res) {
         if (p === '/api/me' && method === 'GET') return send(res, 200, { ok: true, created: session.created, version: RUNNING_VERSION });
 
         // Shells
-        if (p === '/api/shells' && method === 'GET') return send(res, 200, await shells.list());
+        // Each agent shell carries its status line (chat.js): what it is doing, or that it waits for you.
+        if (p === '/api/shells' && method === 'GET') { const list = await shells.list(); const working = activity.workingQuick(); return send(res, 200, list.map(sh => (sh.agent ? { ...sh, status: chat.statusLine(sh.name, { working: working.includes(sh.name), screen: activity.paneText(sh.name) }) } : sh))); }
         // Memory and CPU per shell, server and container (the stat bubbles). Shells and servers by their pane's tree.
         if (p === '/api/usage' && method === 'GET') {
             usage.sample();

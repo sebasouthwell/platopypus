@@ -1,0 +1,95 @@
+{
+  "route": "GET /api/agents",
+  "status": 200,
+  "body": [
+    {
+      "key": "«redacted»",
+      "title": "Claude Code",
+      "vendor": "Anthropic",
+      "blurb": "Deep terminal harness; Remote Control to the Claude app.",
+      "installed": true,
+      "version": "2.1.322 (Claude Code)",
+      "signedIn": true,
+      "profiles": [
+        {
+          "name": "default",
+          "dir": "/home/agent/.claude",
+          "signedIn": true
+        }
+      ],
+      "yoloFlag": "--dangerously-skip-permissions",
+      "quick": [
+        "yes",
+        "no",
+        "continue",
+        "show the diff",
+        "run the tests",
+        "run it and share a link",
+        "commit this",
+        "/compact",
+        "/clear"
+      ]
+    },
+    {
+      "key": "«redacted»",
+      "title": "Codex CLI",
+      "vendor": "OpenAI",
+      "blurb": "OpenAI's coding agent; sandboxed by default.",
+      "installed": true,
+      "version": "codex-cli 0.171.0",
+      "signedIn": false,
+      "profiles": null,
+      "yoloFlag": "«redacted»",
+      "quick": [
+        "yes",
+        "no",
+        "continue",
+        "show the diff",
+        "run the tests",
+        "commit this",
+        "/compact",
+        "/new"
+      ]
+    },
+    {
+      "key": "«redacted»",
+      "title": "Antigravity CLI",
+      "vendor": "Google",
+      "blurb": "Google's terminal agent (successor to Gemini CLI, June 2026).",
+      "installed": true,
+      "version": "1.5.5",
+      "signedIn": false,
+      "profiles": null,
+      "yoloFlag": "--dangerously-skip-permissions",
+      "quick": [
+        "yes",
+        "no",
+        "continue",
+        "show the diff",
+        "run the tests",
+        "commit this",
+        "/compress",
+        "/clear"
+      ]
+    },
+    {
+      "key": "«redacted»",
+      "title": "Cline",
+      "vendor": "Ollama (your server)",
+      "blurb": "Open-source coding agent, running on an Ollama server you choose.",
+      "installed": true,
+      "version": "3.0.76",
+      "signedIn": true,
+      "profiles": null,
+      "yoloFlag": null,
+      "quick": [
+        "yes",
+        "no",
+        "continue",
+        "show the diff",
+        "run the tests",
+        "commit this"
+      ]
+    }
+  ]
+}

@@ -1185,6 +1185,8 @@ phone's Update button. Mechanism:
 
 - **2.35.1**: Web bridge rows for services: servers, live services, tunnels, hostnames, Docker, code-server and .platorun. Anything that runs as root (a given command, root servers or live services, docker run, compose up, app installs, tunnels to root-held ports) needs approve + root; stops, deletes and exposures need confirm; passwords and credentials need vault.reveal.
 
+- **2.35.2**: Web bridge rows for files, git and projects (move, trash, public transfer links, git commit/push/pull/clone, repo and upgrade need confirm; folders holding protected files cannot be zipped, downloaded or shared). GET /api/shells gives each agent shell its status line. docs/app-fixtures: real bridged responses for the app's builders (test/fixtures.mjs regenerates them).
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

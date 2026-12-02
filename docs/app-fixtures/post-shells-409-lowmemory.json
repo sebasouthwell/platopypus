@@ -1,0 +1,15 @@
+{
+  "route": "POST /api/shells (an agent when memory is low; resend with force: true)",
+  "status": 409,
+  "body": {
+    "error": "Memory is low: 380 MB free of 1905 MB with 9 agent processes running, 300 MB in swap. Another agent may push the box out of memory: close an agent you are not using first, or start it anyway.",
+    "lowMemory": {
+      "availableMB": 380,
+      "totalMB": 1905,
+      "swapUsedMB": 300,
+      "agents": 9,
+      "minMB": 500,
+      "message": "…same as error…"
+    }
+  }
+}

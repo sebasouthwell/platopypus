@@ -1,0 +1,21 @@
+{
+  "route": "POST /api/shells (two cases)",
+  "status": 428,
+  "cases": [
+    {
+      "when": "Claude as a Security Lab agent (session lab, agent claude) without ackClaude",
+      "body": {
+        "error": "Using Claude as a Security Lab agent needs your confirmation first."
+      },
+      "then": "resend with ackClaude: true after the person confirms"
+    },
+    {
+      "when": "a root profile without a security level",
+      "body": {
+        "error": "Choose a security level for <name> first.",
+        "needProfile": true
+      },
+      "then": "PUT /api/projects/profile, then resend"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "route": "GET /api/projects/profile?path=Projects",
+  "status": 200,
+  "body": {
+    "root": null,
+    "profile": null,
+    "levels": {
+      "throwaway": {
+        "title": "Throwaway",
+        "blurb": "One-off, torn down soon. Build as fast as possible, no security work."
+      },
+      "personal": {
+        "title": "Personal",
+        "blurb": "Yours. Decent security so nobody can use your login or see your data.",
+        "audiences": [
+          "private",
+          "shared"
+        ]
+      },
+      "professional": {
+        "title": "Professional",
+        "blurb": "Work-grade. Boundary tests every iteration, daily CVE checks.",
+        "tiers": [
+          "internal",
+          "public",
+          "regulated"
+        ]
+      }
+    }
+  }
+}

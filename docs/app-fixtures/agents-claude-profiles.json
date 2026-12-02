@@ -1,0 +1,11 @@
+{
+  "route": "GET /api/agents/claude/profiles",
+  "status": 200,
+  "body": [
+    {
+      "name": "default",
+      "dir": "/home/agent/.claude",
+      "signedIn": true
+    }
+  ]
+}
