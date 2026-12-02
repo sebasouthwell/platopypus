@@ -46,6 +46,9 @@
         $('#cx-title').textContent = `Connect “${req.name || 'this device'}” to ${s.box}?`;
         $('#cx-device').textContent = ['PlatOpypus app', req.model].filter(Boolean).join(' · ');
         $('#cx-fp').textContent = s.fingerprint;
+        // The phone's own key, as the app shows it: the first 8 bytes of dk. A link made with someone else's key shows a different one.
+        const raw = atob(req.dk.replace(/-/g, '+').replace(/_/g, '/')); const hex = [...raw.slice(0, 8)].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').toUpperCase();
+        $('#cx-dk').textContent = `${hex.slice(0, 8)}-${hex.slice(8)}`;
     }
     $('#cx-yes').onclick = async () => {
         $('#cx-error').textContent = ''; $('#cx-yes').disabled = true;

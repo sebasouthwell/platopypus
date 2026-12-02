@@ -158,6 +158,38 @@ await req('/api/app/v1/fn/box.keepAliveClear', { method: 'POST', token, csrf: fa
 const pw = await req('/api/power?settle=0', { cookie });
 check('the box does not auto-stop while the app was used in the last 15 minutes', pw.status === 200 && (pw.data.why === 'app' || pw.data.why === 'working'), pw.data.why);
 
+// ---- nothing from the app runs as root without approve + root (contract v0.4) ----
+const shellsNow = async () => (await req('/api/shells', { cookie })).data;
+check('shell.new, shell.send and tunnel.open need a signature', (await Promise.all([['shell.new', {}], ['shell.send', { shell: 'x', text: 'id' }], ['tunnel.open', { port: 8999 }]].map(([fn, inputs]) => req(`/api/app/v1/fn/${fn}`, { method: 'POST', token, csrf: false, body: { inputs } })))).every(r => r.status === 403 || r.status === 409), 'unsigned');
+check('the challenge says confirm for shell.new and tunnel.open', await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'shell.new', inputs: {} } }).then(r => r.data.key === 'confirm') && await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'tunnel.open', inputs: { port: 8999 } } }).then(r => r.data.key === 'confirm'));
+const sn = await signedCall('shell.new', { agent: 'shell' }, P.cf);
+const newName = sn.data?.open?.replace(/^shell\//, '');
+const made = newName ? (await shellsNow()).find(x => x.name === newName) : null;
+check('shell.new, signed, starts a plain shell as the agent user, never root', sn.status === 200 && made && made.runAs === 'agent', JSON.stringify(sn.data).slice(0, 160) + ` runAs=${made?.runAs}`);
+await req('/api/shells', { method: 'POST', cookie, body: { name: 'apptest-root', kind: 'shell' } });
+check('(a root shell exists for the next checks)', (await shellsNow()).some(x => x.name === 'apptest-root' && x.runAs === 'root'));
+check('sending to an agent-user shell takes the confirm key', newName ? await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'shell.send', inputs: { shell: newName, text: 'echo hi' } } }).then(r => r.data.key === 'confirm') && (await signedCall('shell.send', { shell: newName, text: 'echo hi' }, P.cf)).status === 200 : false);
+check('sending to a root shell takes the approve key', await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn: 'shell.send', inputs: { shell: 'apptest-root', text: 'id' } } }).then(r => r.data.key === 'approve'));
+check('a device not allowed to approve root cannot send to a root shell, even with the approval key', await signedCall('shell.send', { shell: 'apptest-root', text: 'id' }, P.ap).then(r => r.status === 403 && r.data.error?.code === 'approve_root_off'));
+// A second phone, allowed to approve root.
+const Rp = phone(); const rc = new URL((await allow(Rp, { approveRoot: true })).data.redirect).searchParams.get('code');
+const rr = await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: rc, verifier: Rp.verifier, sigPub: Rp.sigPub, confirmPub: Rp.confirmPub, approvePub: Rp.approvePub, kxPub: Rp.kxPub, name: 'Root phone' } });
+const rid = JSON.parse(rr.data.payload).deviceId;
+const rch = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: rid } })).data; const rts = Date.now();
+const rtok = (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: rid, nonce: rch.nonce, ts: rts, sig: Rp.sign(`plato-session-v1|${rid}|${rch.nonce}|${rts}`) } })).data.token;
+const rSigned = async (fn, inputs, key) => { const c = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: rid, purpose: 'fn', fn, inputs } })).data; const t = Date.now(); const sig = b64(crypto.sign('sha256', Buffer.from(`plato-fn-v1|${rid}|${fn}|${crypto.createHash('sha256').update(D0.canonical(inputs), 'utf8').digest('hex')}|${c.nonce}|${t}`, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' })); return req(`/api/app/v1/fn/${fn}`, { method: 'POST', token: rtok, csrf: false, body: { inputs, nonce: c.nonce, ts: t, sig } }); };
+check('a root-shell send signed with the confirm key is refused', await rSigned('shell.send', { shell: 'apptest-root', text: 'id' }, Rp.cf).then(r => r.status === 403 && r.data.error?.code === 'sig'));
+check('signed with the approval key on a root-approving device, it is sent', await rSigned('shell.send', { shell: 'apptest-root', text: 'true' }, Rp.ap).then(r => r.status === 200));
+await req(`/api/devices/${rid}`, { method: 'DELETE', cookie });
+for (const nm of ['apptest-root', newName].filter(Boolean)) await req(`/api/shells/${nm}`, { method: 'DELETE', cookie });
+// Keys are compared as bytes: the same key written with different spare bits is still the same key.
+const alt = k => { const last = k.slice(-1); const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; const i = abc.indexOf(last); return k.slice(0, -1) + abc[(i & ~3) | ((i & 3) ^ 1)]; };
+const Y = phone(); const yc = new URL((await allow({ ...Y, dk: b64(sha(Buffer.concat([Buffer.from(P.sigPub, 'base64url'), Buffer.from(Y.kxPub, 'base64url')]))) })).data.redirect).searchParams.get('code');
+check('a paired key sent again with different spare bits is still refused as already paired', await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: yc, verifier: Y.verifier, sigPub: alt(P.sigPub), confirmPub: Y.confirmPub, kxPub: Y.kxPub } }).then(r => r.status === 409), alt(P.sigPub).slice(-3));
+// PORTHOLE.md patterns that could take exponential time are refused.
+const LV = await import('/opt/platopypus/server/lib/live.js');
+check('safe patterns pass; nested quantifiers, backreferences and long patterns do not', LV.safePattern('[a-z ]{1,20}') && LV.safePattern('\\d{3}-\\d{4}') && !LV.safePattern('(a+)+$') && !LV.safePattern('(\\w+\\s?)*') && !LV.safePattern('(a|b)\\1') && !LV.safePattern('a'.repeat(201)));
+
 // ---- the box name ----
 await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
 check('the box name set in Security is what hello shows', (await req('/api/app/v1/hello', { csrf: false })).data.name === 'Test box');

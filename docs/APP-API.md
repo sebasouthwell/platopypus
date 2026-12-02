@@ -1,4 +1,4 @@
-# The phone app API (contract v0.3: connecting, functions, surfaces, stream)
+# The phone app API (contract v0.4: connecting, functions, surfaces, stream)
 
 The PlatOpypus iOS app talks to the box through `/api/app/v1/*` and one WebSocket, `/ws/app/v1`. Code:
 `server/lib/devices.js`, `server/lib/functions.js`, `server/lib/surfaces.js`, routes in `server/server.js` (`appApi`, `appSocket`), the Allow page
@@ -35,7 +35,7 @@ only, no fractions.
 | | |
 |---|---|
 | `GET /api/app/v1/hello` | `{app:"platopypus", api:1, name, version, signIn:{passkey,password,totp}, boxSig, boxKx, fingerprint}` |
-| `GET /app/connect?state&challenge&dk&name&model` | The Allow page (browser). Allow → `plato://connected?code&state`; Cancel → `plato://connected?error=cancelled&state`. The code works once, for 60 s, with this challenge and dk only. |
+| `GET /app/connect?state&challenge&dk&name&model` | The Allow page (browser), showing the box key and the phone key (the first 8 bytes of dk, `XXXXXXXX-XXXXXXXX`) to compare with the app. Allow → `plato://connected?code&state`; Cancel → `plato://connected?error=cancelled&state`. The code works once, for 60 s, with this challenge and dk only. |
 | `POST /api/app/v1/pair/redeem` | `{code, verifier, sigPub, confirmPub, approvePub?, kxPub, name, model, os, appVersion}` → signed `{deviceId, scopes, approveRoot, box:{name, fingerprint, boxSig, boxKx}, ts}`. Scopes: read, act, act.confirm, and approve when approvePub is given. Root approval only if the user turned it on when allowing. |
 | `POST /api/app/v1/challenge` | `{deviceId, purpose:"session"\|"fn", fn?, inputs?}` → `{nonce, ts, key?}`: 32 bytes, 60 s, once. An fn nonce is bound to the function and sha256hex(JCS(inputs)); `key` says which key signs the call: `none`, `confirm` or `approve`. |
 | `GET /api/app/v1/job/<id>?wait=25` | A long-running call's `{id, state, text?, result?}`, now or as soon as it changes (at most 25 s). |
@@ -66,13 +66,20 @@ unknown names, types, choices, ranges, and dynamic values against what the list 
 `{ok:true, toast?, surface?, open?, data?}`; a long-running one answers `{ok:true, job:{id,title}}` at once and reports
 on the socket (`event` kind `job`). Every call that changes something is in the audit log.
 
+**Rule: nothing the app does runs as root without approve + root** (the approval key, on a device allowed to approve
+root). A call aimed at something that runs as root escalates: the challenge then answers `approve`.
+
 Built-ins: `box.status`, `box.keepAlive` (hours 1–24), `box.keepAliveClear`, `box.powerOff` (act.confirm),
-`svc.start|stop|restart` (stop, and any live service, need act.confirm), `svc.logs` (→ surface `logs/<name>`),
-`shell.new` (→ open `shell/<name>`), `shell.send`, `tunnel.open`, `tunnel.close`, `elevate.decide` (approve, root),
-`handoff.approve` (approve). Projects: `live.<project>.<service>.start|stop|restart|logs|action.<n>|group.<g>.<n>` from
+`svc.start|stop|restart` (stop, and any live service, need act.confirm; starting or restarting a server that runs as
+root needs approve + root), `svc.logs` (→ surface `logs/<name>`), `shell.new` (act.confirm; always the agent user, plain
+shells too; → open `shell/<name>`), `shell.send` (act.confirm to an agent-user shell, approve + root to a root shell),
+`tunnel.open` (act.confirm; never PlatOpypus's own port), `tunnel.close`, `elevate.decide` (approve, root; deny takes
+the confirm key), `handoff.approve` (approve; decline takes the confirm key). Projects: `live.<project>.<service>.start|stop|restart|logs|action.<n>|group.<g>.<n>` from
 PORTHOLE.md (act, or act.confirm when the action confirms, restarts or stops first; approve when the service runs as
 root; a group action's `item` comes from the dynamic list `live.<project>.<service>.group.<g>`, `__all` where allowed).
-`.platorun` servers: `run.<name>.start|stop` (act.confirm, the confirm text names the command).
+`.platorun` servers: `run.<name>.start|stop` (act.confirm, the confirm text names the command; approve + root when it
+runs as root). PORTHOLE.md input patterns must be safe: at most 200 characters, no backreferences or lookbehind, no
+repeated group that repeats inside (`live check` reports others).
 
 ## Surfaces, manifest and stream
 

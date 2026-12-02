@@ -113,13 +113,16 @@ export function redeem(body = {}, { addr = '' } = {}) {
     if (!c || c.exp < Date.now()) throw httpError(400, 'That code is not valid or has expired. Connect again.', 'code_invalid');
     const verifier = String(body.verifier || '');
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64(sha256(Buffer.from(verifier, 'ascii'))) !== c.challenge) throw httpError(400, 'The PKCE verifier does not match.', 'code_invalid');
+    // Keys are compared and stored as their decoded bytes (re-encoded), never as the text the app sent.
     p256(body.sigPub); const kx = x25519(body.kxPub); const sig = unb64(body.sigPub);
+    const norm = k => (k ? b64(unb64(k)) : k); for (const k of ['sigPub', 'confirmPub', 'approvePub', 'kxPub']) if (body[k]) body[k] = norm(body[k]);
     if (b64(sha256(Buffer.concat([sig, kx]))) !== c.dk) throw httpError(400, 'These keys are not the ones this code was made for.', 'code_invalid');
     // v0.3: three Secure Enclave keys. sigPub signs sessions only; confirmPub (user presence) signs act.confirm; approvePub (biometry) signs approvals.
     if (!body.confirmPub) throw httpError(400, 'confirmPub is needed (the user-presence key for confirmed actions).', 'bad_input');
     p256(body.confirmPub); if (body.approvePub) p256(body.approvePub);
-    if (new Set([body.sigPub, body.confirmPub, body.approvePub].filter(Boolean)).size !== [body.sigPub, body.confirmPub, body.approvePub].filter(Boolean).length) throw httpError(400, 'The session, confirm and approve keys must be different keys.', 'bad_input');
-    if (Object.values(load()).some(d => d.sigPub === body.sigPub)) throw httpError(409, 'This device key is already paired.');
+    { const ks = [body.sigPub, body.confirmPub, body.approvePub].filter(Boolean).map(k => unb64(k).toString('hex')); if (new Set(ks).size !== ks.length) throw httpError(400, 'The session, confirm and approve keys must be different keys.', 'bad_input'); }
+    const same = (a, b) => !!a && !!b && unb64(a).equals(unb64(b));
+    if (Object.values(load()).some(d => same(d.sigPub, body.sigPub) || same(d.confirmPub, body.confirmPub) || same(d.approvePub, body.approvePub))) throw httpError(409, 'This device key is already paired.');
     const id = `d${crypto.randomBytes(8).toString('hex')}`;
     const d = {
         id, name: c.name || clip(body.name, 60) || 'iPhone', model: c.model || clip(body.model, 60), os: clip(body.os, 40), appVersion: clip(body.appVersion, 40),

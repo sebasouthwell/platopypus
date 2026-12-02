@@ -1700,6 +1700,8 @@ body.cx { min-height: 100%; }
 .cx-fp { background: var(--sea-2); border: 1px solid var(--hull-2); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .cx-fp span { font-size: 13px; }
 .cx-fp b { font-size: 18px; font-weight: 500; letter-spacing: .04em; }
+.cx-fp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cx-fp-row > span { font-size: 13px; color: var(--mist); }
 .cx-actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .cx-small { margin: 0; font-size: 12px; color: var(--dim); text-align: center; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .cx-root input::after { transition: none; } }

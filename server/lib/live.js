@@ -160,10 +160,20 @@ function inputErrors(inputs) {
         if (!INPUT_TYPES.includes(type)) out.push(`${w}.type: one of ${INPUT_TYPES.join(', ')}.`);
         if (type === 'choice' && !(Array.isArray(f.choices) && f.choices.length)) out.push(`${w}.choices: a list of allowed values.`);
         for (const k of ['min', 'max']) if (f[k] !== undefined && !Number.isFinite(Number(f[k]))) out.push(`${w}.${k}: a number.`);
-        if (f.pattern !== undefined) { try { new RegExp(String(f.pattern)); } catch { out.push(`${w}.pattern: not a valid regular expression.`); } }
+        if (f.pattern !== undefined) { try { new RegExp(String(f.pattern)); if (!safePattern(f.pattern)) out.push(`${w}.pattern: not allowed (at most 200 characters, no backreferences or lookbehind, no repeated group that repeats inside).`); } catch { out.push(`${w}.pattern: not a valid regular expression.`); } }
         if (f.default !== undefined && type !== 'choice' && checkValue(f, f.default).error) out.push(`${w}.default: ${checkValue(f, f.default).error}`);
     }
     return out;
+}
+// Patterns from PORTHOLE.md are matched against what people type: refuse ones that can take exponential time (ReDoS).
+// At most 200 characters, no backreferences, no lookbehind, and no quantified group that holds a quantifier.
+export function safePattern(p) {
+    const s = String(p ?? '');
+    if (s.length > 200 || /\\[1-9]|\\k<|\(\?<[=!]/.test(s)) return false;
+    // A group with a quantifier inside it ( +, *, {n,} ) that is itself quantified: (a+)+, (\w*)*, (a|b+){2,}
+    if (/\((?:[^()\\]|\\.)*(?:[+*]|\{\d*,\d*\})(?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d*,)/.test(s)) return false;
+    try { new RegExp(s); } catch { return false; }
+    return true;
 }
 function inputView(f) {
     return { name: f.name, label: String(f.label || f.name), type: f.type || 'string', min: f.min ?? null, max: f.max ?? null, pattern: f.pattern ?? null,
@@ -185,7 +195,7 @@ function checkValue(f, raw) {
         if (f.min !== undefined && v < Number(f.min)) return { error: `${label} must be at least ${f.min}.` };
         if (f.max !== undefined && v > Number(f.max)) return { error: `${label} must be at most ${f.max}.` };
     }
-    if (f.pattern !== undefined) { const re = new RegExp(`^(?:${f.pattern})$`); if (!re.test(String(v))) return { error: `${label} does not match the required format${f.hint ? ` (${f.hint})` : ''}.` }; }
+    if (f.pattern !== undefined) { if (!safePattern(f.pattern)) return { error: `${label}: its pattern is not allowed (fix it in PORTHOLE.md).` }; const re = new RegExp(`^(?:${f.pattern})$`); if (!re.test(String(v))) return { error: `${label} does not match the required format${f.hint ? ` (${f.hint})` : ''}.` }; }
     return { value: String(v) };
 }
 export function inputEnv(inputs, values = {}) {

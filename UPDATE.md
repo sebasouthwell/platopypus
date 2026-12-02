@@ -1135,6 +1135,13 @@ phone's Update button. Mechanism:
   sign-ins (apps paired on 2.29 or 2.30.0 connect again); the challenge says which key signs a call and binds the nonce
   to its inputs; `job/<id>?wait=` long-polls a long-running call; the manifest lists tabs.
 
+- **2.30.2** (security): the app could start a root shell and type into it with an ordinary token. Now nothing the
+  app does runs as root without the approval key on a device allowed to approve root: `shell.new` needs confirming and
+  always starts as the agent user; `shell.send` needs confirming, or approve + root for a root shell; starting a server
+  or `.platorun` app that runs as root needs approve + root; `tunnel.open` needs confirming. The Allow page shows the
+  phone's key next to the box key. PORTHOLE.md input patterns that could take exponential time are refused. Device keys
+  are compared as bytes.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

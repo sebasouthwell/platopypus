@@ -63,6 +63,8 @@ try {
     await js(`document.querySelector('#cx-passkey').click()`);
     check('signing in with the passkey brings back Allow', await until(() => visible('#cx-allow'), 10000), await js(`document.querySelector('#cx-signin-error').textContent`));
     check('the page shows the box key', /^[0-9A-F]{8}-[0-9A-F]{8}$/.test(await js(`document.querySelector('#cx-fp').textContent`)));
+    const dkHex = Buffer.from(new URLSearchParams(q).get('dk'), 'base64url').subarray(0, 8).toString('hex').toUpperCase();
+    check('and this phone\'s key: the first 8 bytes of dk', await js(`document.querySelector('#cx-dk').textContent`) === `${dkHex.slice(0, 8)}-${dkHex.slice(8)}`);
     await js(`document.querySelector('#cx-yes').click()`);
     check('Allow then makes the code and leaves for plato://connected', await until(() => responses.some(r => r.url.endsWith('/api/app/connect/allow') && r.status === 200)) && await until(() => visible('#cx-done')));
 } finally {

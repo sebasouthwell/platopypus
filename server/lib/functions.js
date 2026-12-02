@@ -7,8 +7,10 @@
 // The box validates every call against the descriptor: unknown inputs refused, types, choices and ranges checked, and an
 // option must be one the box lists now. The app never sends a command line.
 //
-// Scopes: read, act, act.confirm (signed with the device key), approve (signed with the biometry-bound key; root also
-// needs the device to have been allowed to approve root). A deny or decline needs only the device key.
+// Scopes: read, act, act.confirm (signed with the confirm key), approve (signed with the biometry-bound key; root also
+// needs the device to have been allowed to approve root). A deny or decline needs only the confirm key.
+// Rule: nothing the app does may end up running as root without approve + root. Shells from the app run as the agent
+// user; a call aimed at something that runs as root (a root shell, a root server) escalates to approve + root.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -23,6 +25,8 @@ import * as elevate from './elevate.js';
 import * as handoff from './handoff.js';
 import * as portholerun from './portholerun.js';
 import * as audit from './audit.js';
+import { available as agentUserAvailable } from './agentuser.js';
+import { safePattern } from './live.js';
 import * as alerts from './alerts.js';
 import { log } from './log.js';
 
@@ -32,6 +36,8 @@ export function fnError(status, code, message, field = null) { const e = new Err
 let shellsMod = null, agentsMod = null, versionOf = () => '';
 export function setup({ shells, agents, version }) { shellsMod = shells; agentsMod = agents; if (version) versionOf = version; }
 
+const runsAsRoot = svc => !svc || !svc.runAs || svc.runAs === 'root';
+async function svcBySlug(slug) { try { return (await services.list()).find(s => s.slug === slug) || null; } catch { return null; } }
 const slugPart = s => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x';
 const I = (name, label, type = 'string', extra = {}) => ({ name, label, type, required: extra.required !== false, ...extra });
 const ago = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
@@ -74,21 +80,26 @@ async function builtins() {
         ...['start', 'stop', 'restart'].map(verb => ({
             id: `svc.${verb}`, title: `${verb[0].toUpperCase()}${verb.slice(1)} a service`, icon: { start: 'play.fill', stop: 'stop.fill', restart: 'arrow.clockwise' }[verb], source: 'box',
             scope: verb === 'stop' ? 'act.confirm' : 'act', confirmFor: name => (verb === 'stop' || liveSlugs.has(name)), longRunning: verb !== 'stop', result: 'toast',
+            // Starting or restarting a server that runs as root runs its command as root: approve + root.
+            ...(verb !== 'stop' ? { rootFor: async ({ name }) => runsAsRoot(await svcBySlug(name)) } : {}),
             inputs: [I('name', 'Service', 'enum', { dynamic: 'svc.list' })],
             run: async ({ name }) => { await services[verb](name); return { toast: `${name}: ${verb === 'stop' ? 'stopped' : verb === 'start' ? 'started' : 'restarted'}` }; },
         })),
         { id: 'svc.logs', title: 'Service logs', icon: 'doc.plaintext', source: 'box', scope: 'read', result: 'surface', inputs: [I('name', 'Service', 'enum', { dynamic: 'svc.list' })], run: async ({ name }) => ({ surface: `logs/${name}` }) },
-        { id: 'shell.new', title: 'New shell', icon: 'terminal', source: 'box', scope: 'act', result: 'open',
+        { id: 'shell.new', title: 'New shell', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open',
             inputs: [I('agent', 'Agent', 'enum', { required: false, options: [{ value: 'shell', label: 'Plain shell' }, ...agents.map(a => ({ value: a.key, label: a.title }))], default: agents[0]?.key || 'shell' }), I('folder', 'Folder', 'enum', { required: false, dynamic: 'shell.folders', default: '' }), I('scratch', 'Throwaway folder', 'boolean', { required: false, default: false })],
             run: async ({ agent = 'shell', folder = '', scratch = false }) => {
                 if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.');
+                // Never a root shell from the app: always the agent user, plain shells included.
+                if (!agentUserAvailable()) throw fnError(409, 'state', 'This box has no agent user, so the app cannot start shells (they would run as root). Set it up on the AI agents page.');
                 const name = `app-${Date.now().toString(36)}`;
-                await shellsMod.create({ name, kind: agent === 'shell' ? 'shell' : 'agent', cwd: scratch ? '' : folder, scratch: scratch === true, ...(agent !== 'shell' ? { agent } : {}) });
+                await shellsMod.create({ name, kind: agent === 'shell' ? 'shell' : 'agent', cwd: scratch ? '' : folder, scratch: scratch === true, runAs: 'agent', ...(agent !== 'shell' ? { agent } : {}) });
+                if (shellsMod.shellMeta(name)?.runAs !== 'agent') { try { await shellsMod.kill(name); } catch { /* gone */ } throw fnError(500, 'failed', 'The shell did not start as the agent user, so it was closed.'); }
                 return { toast: `Shell ${name} started`, open: `shell/${name}` };
             } },
-        { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act', result: 'toast', inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
+        { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent', inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
             run: async ({ shell, text }) => { if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.'); await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: `Sent to ${shell}` }; } },
-        { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
+        { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],
             run: async ({ port }) => { const t = await tunnels.create({ port }); return { toast: t.url ? `Open at ${t.url}` : 'Tunnel opening', data: { url: t.url || null } }; } },
         { id: 'tunnel.close', title: 'Close a tunnel', icon: 'xmark.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('port', 'Tunnel', 'enum', { dynamic: 'tunnel.list' })], run: async ({ port }) => { await tunnels.close(Number(port)); return { toast: `Tunnel on port ${port} closed` }; } },
         { id: 'elevate.decide', title: 'Root request', icon: 'lock.shield', source: 'box', scope: 'approve', root: true, result: 'toast', lighterFor: v => v.decision === 'deny',
@@ -109,7 +120,7 @@ async function projectFns() {
         let pid = slugPart(p.project); if (used.has(pid) && used.get(pid) !== p.project) pid = `${pid}-${crypto.createHash('sha256').update(p.project).digest('hex').slice(0, 4)}`; used.set(pid, p.project);
         for (const s of p.services) {
             const base = `live.${pid}.${slugPart(s.key)}`; const source = `project:${p.project}`;
-            const root = !!(s.root || s.runAs === 'root');
+            const root = !!(s.wantsRoot || s.runAs === 'root');
             const sc = (confirm) => (root ? 'approve' : confirm ? 'act.confirm' : 'act');
             out.push({ id: `${base}.start`, title: `Start ${s.title}`, subtitle: p.name, icon: 'play.fill', source, project: p.project, scope: sc(false), root, longRunning: true, result: 'toast', inputs: [], run: async () => { await live.start(p.project, s.key); return { toast: `${s.title} started` }; } });
             out.push({ id: `${base}.stop`, title: `Stop ${s.title}`, subtitle: p.name, icon: 'stop.fill', source, project: p.project, scope: 'act.confirm', confirm: `Stop ${s.title}?`, result: 'toast', inputs: [], run: async () => { await live.stop(p.project, s.key); return { toast: `${s.title} stopped` }; } });
@@ -134,8 +145,8 @@ async function projectFns() {
     let svcs = []; try { svcs = await services.list(); } catch { /* none */ }
     for (const s of svcs.filter(x => portholerun.isRunSlug(x.slug))) {
         const base = `run.${slugPart(s.slug.replace(/^run-/, ''))}`; const cmd = Array.isArray(s.cmd) ? s.cmd.join(' ') : String(s.cmd || '');
-        const what = `${cmd.slice(0, 200)}${s.runAs || s.account ? ` as ${s.account || s.runAs}` : ''}`;
-        out.push({ id: `${base}.start`, title: `${s.alive ? 'Restart' : 'Start'} ${s.name || s.slug}`, icon: 'play.fill', source: `app:${s.name || s.slug}`, scope: 'act.confirm', confirm: `Run ${what}?`, longRunning: true, result: 'toast', inputs: [], run: async () => { await portholerun.startSlug(s.slug, { restart: s.alive }); return { toast: `${s.name || s.slug} ${s.alive ? 'restarted' : 'started'}` }; } });
+        const what = `${cmd.slice(0, 200)}${s.runAs || s.account ? ` as ${s.account || s.runAs}` : ''}`; const root = runsAsRoot(s);
+        out.push({ id: `${base}.start`, title: `${s.alive ? 'Restart' : 'Start'} ${s.name || s.slug}`, icon: 'play.fill', source: `app:${s.name || s.slug}`, scope: root ? 'approve' : 'act.confirm', root, confirm: `Run ${what}?`, longRunning: true, result: 'toast', inputs: [], run: async () => { await portholerun.startSlug(s.slug, { restart: s.alive }); return { toast: `${s.name || s.slug} ${s.alive ? 'restarted' : 'started'}` }; } });
         out.push({ id: `${base}.stop`, title: `Stop ${s.name || s.slug}`, icon: 'stop.fill', source: `app:${s.name || s.slug}`, scope: 'act.confirm', confirm: `Stop ${what}?`, result: 'toast', inputs: [], run: async () => { await services.stop(s.slug); return { toast: `${s.name || s.slug} stopped` }; } });
     }
     return out;
@@ -184,7 +195,7 @@ async function checkInputs(f, inputs) {
             if (typeof v !== 'string') throw bad('one of the choices.');
             if (i.options) { if (!i.options.some(o => o.value === v)) throw bad('one of the choices.'); }
             else if (i.dynamic) { if (!(v === '__all' && f.allowAll)) { const { options: opts } = await options(i.dynamic); if (!opts.some(o => o.value === v)) throw fnError(409, 'state', `${String(v).slice(0, 60)} is not there any more.`, i.name); } }
-        } else { if (typeof v !== 'string') throw bad('text.'); if (v.length > (i.maxLength || 20000)) throw bad(`at most ${i.maxLength || 20000} characters.`); if (i.pattern && !new RegExp(i.pattern).test(v)) throw bad('not in the right form.'); }
+        } else { if (typeof v !== 'string') throw bad('text.'); if (v.length > (i.maxLength || 20000)) throw bad(`at most ${i.maxLength || 20000} characters.`); if (i.pattern) { if (!safePattern(i.pattern)) throw bad('its pattern is not allowed (PORTHOLE.md: fix it).'); if (!new RegExp(`^(?:${i.pattern})$`).test(v)) throw bad('not in the right form.'); } }
         out[i.name] = v;
     }
     return out;
@@ -193,12 +204,14 @@ async function checkInputs(f, inputs) {
 // ---------- calling ----------
 // Which key signs this call (v0.3; the challenge answers it): none, confirm (act.confirm) or approve. Decided from the
 // raw inputs, the same way for the challenge and the call.
-function needKey(f, inputs = {}) {
+async function needKey(f, inputs = {}) {
     let need = f.scope === 'approve' ? (f.lighterFor?.(inputs) ? 'act.confirm' : 'approve') : f.scope;
     if (need === 'act' && f.confirmFor?.(inputs.name)) need = 'act.confirm';
-    return need === 'approve' ? 'approve' : need === 'act.confirm' ? 'confirm' : 'none';
+    const root = !!f.root || (f.rootFor ? await f.rootFor(inputs) : false);
+    if (root && need !== 'read' && !(f.scope === 'approve' && f.lighterFor?.(inputs))) need = 'approve';
+    return { key: need === 'approve' ? 'approve' : need === 'act.confirm' ? 'confirm' : 'none', root };
 }
-export async function signKey(device, id, inputs) { const f = await find(String(id)); if (!canSee(device, f)) throw fnError(403, 'scope', `This device cannot call ${f.id}.`); return needKey(f, inputs && typeof inputs === 'object' ? inputs : {}); }
+export async function signKey(device, id, inputs) { const f = await find(String(id)); if (!canSee(device, f)) throw fnError(403, 'scope', `This device cannot call ${f.id}.`); return (await needKey(f, inputs && typeof inputs === 'object' ? inputs : {})).key; }
 const jobs = new Map();   // job id → { device, fn, title, state, at, text?, result? }
 const waiters = new Map(); // job id → [resolve]
 function jobUpdate(id, patch) { const j = jobs.get(id); if (!j) return; Object.assign(j, patch); for (const w of waiters.get(id) || []) w(); waiters.delete(id); }
@@ -217,7 +230,9 @@ export async function call(device, id, body = {}) {
     const inputs = body.inputs ?? {};
     const v = await checkInputs(f, inputs);
     // Signatures: approve needs the approval key, except a deny or decline (the confirm key is enough); act.confirm the confirm key.
-    const key = needKey(f, inputs);
+    const { key, root } = await needKey(f, inputs);
+    if (key === 'approve' && !device.scopes.includes('approve')) throw fnError(403, 'scope', 'This device has no approval key.');
+    if (key === 'approve' && root && !device.approveRoot) throw fnError(403, 'approve_root_off', 'That runs as root, and this device was not allowed to approve root requests.');
     if (key !== 'none') T.verifyCall(device, f.id, inputs, body, key);
     const t0 = Date.now(); const note = what => audit.record('activity', what, { actor: `device ${device.name}`, id: device.id, via: 'app', what: `${f.id}${Object.keys(v).length ? ` ${JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, f.inputs.find(i => i.name === k)?.type === 'secret' ? '***' : x])) ).slice(0, 160)}` : ''}`, project: f.project });
     const finish = r => { if (f.scope !== 'read') { note('app-call'); cache.at = 0; } return { ok: true, ...(r || {}) }; };
