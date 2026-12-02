@@ -1705,3 +1705,8 @@ body.cx { min-height: 100%; }
 .cx-actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .cx-small { margin: 0; font-size: 12px; color: var(--dim); text-align: center; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .cx-root input::after { transition: none; } }
+
+/* ---------- "Open in the PlatOpypus app" (deep links from notifications) ---------- */
+.openapp-bar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + var(--sab) + 10px); z-index: 60; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--hull-2); color: var(--foam); text-decoration: none; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.openapp-bar span { flex: 1; font-weight: 500; }
+.openapp-bar button { background: none; border: 0; color: var(--mist); padding: 4px; }

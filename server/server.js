@@ -56,6 +56,7 @@ import * as fnReg from './lib/functions.js';
 import * as surfacesLib from './lib/surfaces.js';
 import * as pushLib from './lib/push.js';
 import * as tasks from './lib/tasks.js';
+import * as webpush from './lib/webpush.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -1158,6 +1159,15 @@ const server = http.createServer(async (req, res) => {
             alerts.notify('signin', `A device is being connected to PlatOpypus: ${String(b.name || 'iPhone').slice(0, 60)}${b.model ? ` (${String(b.model).slice(0, 60)})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security.`);
             return send(res, 200, r);
         }
+        // Web Push for the web app (webpush.js): this browser subscribes; every alert kind that is on reaches it.
+        if (p === '/api/push/vapid' && method === 'GET') return send(res, 200, { publicKey: webpush.publicKey() });
+        if (p === '/api/push/subscribe' && method === 'POST') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); const b = await readJson(req, 16 * 1024); return send(res, 200, webpush.subscribe(b, { ua: req.headers['user-agent'] || '' })); }
+        if (p === '/api/push/subscribe' && method === 'DELETE') { const b = await readJson(req, 16 * 1024).catch(() => ({})); return send(res, 200, webpush.unsubscribe(b)); }
+        if (p === '/api/push/subscriptions' && method === 'GET') return send(res, 200, { items: webpush.list() });
+        { const wm = p.match(/^\/api\/push\/subscriptions\/(w[0-9a-f]{12})(\/mute)?$/);
+          if (wm && method === 'DELETE' && !wm[2]) return send(res, 200, webpush.unsubscribe({ id: wm[1] }));
+          if (wm && method === 'POST' && wm[2]) { const b = await readJson(req, 4096); return send(res, 200, { mutes: webpush.mute(wm[1], b.kind || 'all', Number(b.minutes) || 0) }); } }
+        if (p === '/api/push/test' && method === 'POST') return send(res, 200, { results: await webpush.send({ title: 'PlatOpypus', body: `Notifications work on ${devices.boxName()}.`, open: 'home', kind: 'test' }) });
         // Tasks (doc 11) for the web page: the same engine as the app and Shortcuts.
         if (p === '/api/tasks' && method === 'GET') return send(res, 200, { items: tasks.list({ limit: 50 }).map(tasks.view) });
         if (p === '/api/tasks' && method === 'POST') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); const b = await readJson(req, 16 * 1024); return send(res, 201, await tasks.create({ ...b, from: 'web' })); }
@@ -1377,7 +1387,15 @@ activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => {
     pushLib.sendAll({ title: 'Box going idle', body: 'Nothing is working and it will power off in about 5 minutes.', category: 'autostop', thread: 'box', source: 'box', collapse: 'autostop', actions: [{ fn: 'box.keepAlive', title: 'Keep on 1 h', inputs: { hours: 1 } }] }).catch(() => {});
 } });
 // Alerts also go to the phone app, end-to-end encrypted (push.js), with the same per-kind switches.
-alerts.setPushHook((kind, text, extra) => { const [first, ...rest] = String(text).split('\n'); return pushLib.sendAll({ title: first.slice(0, 120), body: rest.join('\n'), category: kind, thread: kind, source: 'box', open: extra.open || 'home', actions: extra.actions }); });
+alerts.setPushHook(async (kind, text, extra) => {
+    const [first, ...rest] = String(text).split('\n');
+    // Web Push (the PWA): lock screens show it, so short and without details (no commands, addresses or Vault names).
+    const brief = extra.short || (['signin', 'credential', 'egress'].includes(kind) ? 'Open PlatOpypus for the details.' : (rest[0] || '').slice(0, 110));
+    await Promise.all([
+        webpush.send({ title: extra.short ? 'PlatOpypus' : first.slice(0, 80), body: brief, open: extra.open || 'home', kind, topic: extra.topic }).catch(e => log('push', `web push: ${e.message}`)),
+        pushLib.sendAll({ title: first.slice(0, 120), body: rest.join('\n'), category: kind, thread: kind, source: 'box', open: extra.open || 'home', actions: extra.actions }).catch(() => {}),
+    ]);
+});
 // Every error on /api/app/v1 is {ok:false, error:{code, message, field?, retry?}}.
 function appError(res, e) {
     const status = e.status || 500;

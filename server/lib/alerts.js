@@ -203,7 +203,7 @@ const short = (s, n = 300) => { const t = String(s || ''); return t.length > n ?
 // Called for every new audit line (audit.onRecord).
 export function fromAudit(l) {
     if (l.type === 'elevate' && l.action === 'request' && !l.auto)
-        notify('root', `Root request${proj(l)}\n${l.actor || 'an agent'} wants to run:\n${short(l.cmd)}${l.reason ? `\nReason: ${short(l.reason, 200)}` : ''}\nOpen PlatOpypus to allow or deny (expires in 10 min).`, { push: { open: 'approvals', actions: l.id ? [{ fn: 'elevate.decide', title: 'Deny', inputs: { id: l.id, decision: 'deny' } }, { fn: 'elevate.decide', title: 'Allow', inputs: { id: l.id, decision: 'allow' } }] : [] } });
+        notify('root', `Root request${proj(l)}\n${l.actor || 'an agent'} wants to run:\n${short(l.cmd)}${l.reason ? `\nReason: ${short(l.reason, 200)}` : ''}\nOpen PlatOpypus to allow or deny (expires in 10 min).`, { push: { short: `Root request from ${l.actor || 'an agent'}${l.project ? ` in ${l.project}` : ''}`, open: 'approvals', actions: l.id ? [{ fn: 'elevate.decide', title: 'Deny', inputs: { id: l.id, decision: 'deny' } }, { fn: 'elevate.decide', title: 'Allow', inputs: { id: l.id, decision: 'allow' } }] : [] } });
     else if (l.type === 'activity' && (l.action === 'tunnel-start' || l.action === 'hostname-add') && l.actor !== 'phone')
         notify('link', `${l.action === 'tunnel-start' ? 'Public link opened' : 'Hostname added'}${proj(l)}\n${l.actor}: ${short(l.what, 200)}`, { key: `${l.action}:${l.what}` });
     else if (l.type === 'credential' && (l.action === 'agent-run' || l.action === 'agent-read'))

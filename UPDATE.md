@@ -1166,6 +1166,13 @@ phone's Update button. Mechanism:
   stuck past its budget; the owner replies from the app; files come back as copies, links are checked; the folder,
   servers and links are kept for 1 h to 3 days. Notifications on asking, stuck and done.
 
+- **2.33.0**: Notifications without an Apple developer account: Web Push to the web app (More, Security,
+  Notifications on this device; on iPhone after Add to Home Screen). Standard VAPID + aes128gcm, Declarative Web Push
+  payloads (iOS 18.4+ shows them directly; the service worker shows them elsewhere). Every alert kind that is on goes out,
+  kept short for lock screens (no commands, addresses or Vault names). A tap opens /#approvals, /#shell/<name> or
+  /#task/<id> in the web app, with "Open in the PlatOpypus app". Per-device list with remove; mute per kind; gone
+  subscriptions are dropped. The web page gets a task view.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

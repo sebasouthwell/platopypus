@@ -171,7 +171,7 @@ async function showLogin() {
         if (!canPasskey && loginInfo.passwordSet) $('#login-password').focus();
     }
 }
-async function showApp() { $('#login').hidden = true; $('#app').hidden = false; go(state.tab); resumeSheet(); }
+async function showApp() { $('#login').hidden = true; $('#app').hidden = false; go(state.tab); if (!(await openDeepLink())) resumeSheet(); }
 
 async function postAuth(path, body) {
     const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Plato': '1' }, body: JSON.stringify(body || {}), credentials: 'same-origin' });
@@ -4113,7 +4113,8 @@ async function loadSecurity() {
         <button class="row plain" data-add-passkey ${canPasskey ? '' : 'disabled'}><span class="ico brass">${icon('plus')}</span><div class="main"><div class="title" style="color:var(--brass)">Add a passkey for this device</div><div class="sub">${canPasskey ? 'Face ID / Touch ID / security key' : 'Needs https or localhost'}</div></div></button>
         <div class="row"><span class="ico ${s.passwordSet ? 'brass' : 'dim'}">${icon('lock')}</span><div class="main"><div class="title">Password</div><div class="sub">${s.passwordSet ? 'Set — alternative to a passkey' : 'Not set'}</div></div><button class="pill" data-password>${s.passwordSet ? 'Change' : 'Set'}</button></div>
         <div class="row plain"><span class="ico">${icon('globe')}</span><div class="main"><div class="title">Signed-in browsers</div></div><div class="kv">${s.sessions}</div>${s.sessions > 1 ? `<button class="pill danger" data-revoke>Sign out others</button>` : ''}</div>
-        <div id="sec-devices"></div>`;
+        <div id="sec-devices"></div>
+        <div id="sec-push"></div>`;
     const body = $('#security-body');
     // Phones connected with the PlatOpypus app (/app/connect): each one can be removed, which cuts it off at once.
     api('/api/devices').then(dv => {
@@ -4131,12 +4132,72 @@ async function loadSecurity() {
             try { await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' }); toast(`${d.name} removed`); loadSecurity(); } catch (ex) { toast(ex.message, true); }
         });
     }).catch(() => {});
+    loadPushRows().catch(() => {});
     $('[data-revoke]', body)?.addEventListener('click', async () => { try { const r = await api('/api/security/sessions/revoke-others', { method: 'POST' }); toast(`Signed out ${r.revoked} other device${r.revoked === 1 ? '' : 's'}`); loadSecurity(); } catch (ex) { toast(ex.message, true); } });
     $('[data-totp]', body).onclick = () => (s.totp ? totpDisableDialog() : totpEnableDialog());
     $('[data-add-passkey]', body).onclick = addPasskeyDialog;
     $('[data-password]', body).onclick = () => passwordDialog(s.passwordSet);
     $$('[data-pk]', body).forEach(b => b.onclick = () => passkeyMenu(s.passkeys.find(p => p.id === b.dataset.pk)));
 }
+// Notifications on this device (Web Push): the channel that needs no Apple developer account.
+const b64uToBytes = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushRegistration() { if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null; return navigator.serviceWorker.ready; }
+async function loadPushRows() {
+    const box = $('#sec-push'); if (!box) return;
+    const reg = await pushRegistration(); const sub = reg ? await reg.pushManager.getSubscription() : null;
+    const { items } = await api('/api/push/subscriptions');
+    const here = sub ? items.find(x => x.host && sub.endpoint.includes(x.host)) : null;
+    const can = !!reg; const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone;
+    box.innerHTML = `<div class="row"><span class="ico ${sub ? 'kelp' : 'dim'}">${icon('bell')}</span><div class="main"><div class="title">Notifications on this device</div><div class="sub">${sub ? 'On: alerts, root requests, tasks and agents waiting for you' : can ? 'Off' : /iPhone|iPad/.test(navigator.userAgent) && !standalone ? 'On iPhone: add PlatOpypus to the Home Screen first (Share, Add to Home Screen), then open it from there' : 'This browser cannot receive notifications'}</div></div>${can ? `<button class="pill ${sub ? 'danger' : ''}" data-push-toggle>${sub ? 'Turn off' : 'Turn on'}</button>` : ''}${sub ? '<button class="pill" data-push-test>Test</button>' : ''}</div>
+        ${items.filter(x => x !== here).map(x => `<div class="row"><span class="ico">${icon('bell')}</span><div class="main"><div class="title">${esc(x.name)}</div><div class="sub">notifications · added ${fmtAgo(x.created)}${x.lastOk ? ` · last sent ${fmtAgo(x.lastOk)}` : ''}</div></div><button class="pill danger" data-push-rm="${esc(x.id)}">Remove</button></div>`).join('')}`;
+    $('[data-push-toggle]', box)?.addEventListener('click', async () => {
+        try {
+            if (sub) { await api('/api/push/subscribe', { method: 'DELETE', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); toast('Notifications off'); }
+            else {
+                if ((await Notification.requestPermission()) !== 'granted') { toast('Notifications were not allowed', true); return; }
+                const { publicKey } = await api('/api/push/vapid');
+                const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(publicKey) });
+                await api('/api/push/subscribe', { method: 'POST', body: { subscription: s.toJSON() } }); toast('Notifications on');
+            }
+        } catch (ex) { toast(ex.message, true); }
+        loadPushRows();
+    });
+    $('[data-push-test]', box)?.addEventListener('click', async () => { try { await api('/api/push/test', { method: 'POST' }); toast('Test sent'); } catch (ex) { toast(ex.message, true); } });
+    $$('[data-push-rm]', box).forEach(b => b.onclick = async () => { try { await api(`/api/push/subscriptions/${b.dataset.pushRm}`, { method: 'DELETE' }); loadPushRows(); } catch (ex) { toast(ex.message, true); } });
+}
+
+// Deep links from notifications and the phone app: /#approvals, /#shell/<name>, /#task/<id>. Each opens the page here
+// and offers "Open in app" (plato://open?route=…) for the PlatOpypus app.
+function openInAppBar(route) {
+    $('#openapp-bar')?.remove(); if (!/iPhone|iPad/.test(navigator.userAgent)) return;
+    const a = document.createElement('a'); a.id = 'openapp-bar'; a.className = 'openapp-bar'; a.href = `plato://open?route=${encodeURIComponent(route)}`;
+    a.innerHTML = `${icon('external')}<span>Open in the PlatOpypus app</span><button aria-label="Close" data-x>${icon('x')}</button>`;
+    a.querySelector('[data-x]').onclick = e => { e.preventDefault(); a.remove(); };
+    document.body.appendChild(a); setTimeout(() => a.remove(), 15000);
+}
+async function openDeepLink(hash = location.hash) {
+    const m = String(hash).match(/^#(approvals|shell\/([^/]{1,80})|task\/(t_[a-z0-9]{6,12}))$/); if (!m) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    openInAppBar(m[1]);
+    if (m[1] === 'approvals') { const list = await api('/api/elevate/pending').catch(() => []); if (list.length) elevationDialog(list[0]); else toast('Nothing is waiting for you'); return true; }
+    if (m[2]) { openTerminal(decodeURIComponent(m[2]), 'Shells'); return true; }
+    if (m[3]) { taskDialog(m[3]); return true; }
+    return false;
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'navigate') openDeepLink(e.data.hash); });
+async function taskDialog(id) {
+    let t; try { t = await api(`/api/tasks/${id}`); } catch (ex) { toast(ex.message, true); return; }
+    const p = t.primary; const running = ['working', 'asking', 'stuck'].includes(t.status);
+    const { panel, close } = openDialog(`<h2>${icon('zap')}${esc(t.title)}</h2>
+        <p class="muted">${esc({ working: 'Working', asking: 'Waiting for you', stuck: 'Stuck', done: 'Done', stopped: 'Stopped' }[t.status] || t.status)}${t.question ? `: ${esc(t.question)}` : t.reason ? `: ${esc(t.reason)}` : ''}</p>
+        ${p ? `<div class="field"><label>${esc(p.label)}</label>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : `<pre style="white-space:pre-wrap">${esc(p.text || p.code || '')}</pre>`}</div>` : ''}
+        <div class="list" style="max-height:30vh;overflow:auto">${t.thread.slice(-20).map(m => `<div class="row plain"><div class="main"><div class="sub">${esc(m.who)} · ${fmtAgo(m.at)}</div><div class="title" style="font-weight:400;white-space:pre-wrap">${esc(m.text)}</div></div></div>`).join('')}</div>
+        ${running ? '<div class="field"><input id="tk-reply" type="text" placeholder="Reply to the agent"></div>' : ''}
+        <div class="buttons"><button data-close>Close</button>${running ? '<button class="danger" data-stop>Stop</button><button class="primary" data-send>Send</button>' : ''}</div>`);
+    $('[data-send]', panel)?.addEventListener('click', async () => { try { await api(`/api/tasks/${id}/reply`, { method: 'POST', body: { text: $('#tk-reply', panel).value } }); close(); taskDialog(id); } catch (ex) { toast(ex.message, true); } });
+    $('[data-stop]', panel)?.addEventListener('click', async () => { try { await api(`/api/tasks/${id}/stop`, { method: 'POST' }); close(); taskDialog(id); } catch (ex) { toast(ex.message, true); } });
+}
+
 function addPasskeyDialog() {
     const { panel, close } = openDialog(`<h2>${icon('key')}Add a passkey</h2><p class="muted">Name the device so you can recognise it later.</p>
         <div class="field"><input id="pk-name" type="text" placeholder="Seb's iPad" autocorrect="off"></div>

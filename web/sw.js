@@ -13,6 +13,23 @@ self.addEventListener('activate', e => {
 const DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 const offlinePage = async () => (await caches.match('/offline.html')) || new Response('The box is off.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
 
+// Web Push (server/lib/webpush.js): the payload is Declarative Web Push JSON. Browsers that show it themselves never
+// call this; the rest do, and show the same notification. A tap opens (or focuses) the app at the deep link.
+self.addEventListener('push', e => {
+    let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { notification: { title: 'PlatOpypus', body: e.data ? e.data.text() : '' } }; }
+    const n = d.notification || {};
+    e.waitUntil(self.registration.showNotification(n.title || 'PlatOpypus', { body: n.body || '', tag: n.tag || undefined, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { navigate: n.navigate || '/' } }));
+});
+self.addEventListener('notificationclick', e => {
+    e.notification.close();
+    const url = new URL(e.notification.data?.navigate || '/', self.location.origin); if (url.origin !== self.location.origin) url.href = self.location.origin + '/';
+    e.waitUntil((async () => {
+        const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const w of wins) { if (new URL(w.url).origin === url.origin) { await w.focus(); w.postMessage({ type: 'navigate', hash: url.hash }); return; } }
+        await self.clients.openWindow(url.href);
+    })());
+});
+
 self.addEventListener('fetch', e => {
     const req = e.request; const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
