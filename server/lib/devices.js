@@ -22,7 +22,8 @@ const listFile = path.join(dir, 'devices.json');
 export const CODE_MS = 60_000, NONCE_MS = 60_000, TOKEN_MS = 10 * 60_000, SKEW_MS = 120_000, STEP_UP_MS = 10 * 60_000;
 export const SCOPES = ['read', 'act', 'act.confirm', 'approve', 'vault.reveal'];
 
-function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
+// Errors carry the contract's code (bad_input, code_invalid, token, device_unknown, nonce, sig, scope, state, rate).
+function httpError(status, message, code = status === 429 ? 'rate' : status === 409 ? 'state' : 'bad_input') { const e = new Error(message); e.status = status; e.code = code; return e; }
 const b64 = b => Buffer.from(b).toString('base64url');
 const B64URL = /^[A-Za-z0-9_-]+$/;
 function unb64(s, what = 'value') { if (typeof s !== 'string' || !s || !B64URL.test(s)) throw httpError(400, `Bad ${what}.`); return Buffer.from(s, 'base64url'); }
@@ -44,7 +45,10 @@ export function boxKeys() {
     box = { sigPriv: crypto.createPrivateKey({ key: k.sig, format: 'jwk' }), kxPriv: crypto.createPrivateKey({ key: k.kx, format: 'jwk' }), sigPub, kxPub, fingerprint: fingerprint(sigPub) };
     return box;
 }
-export const boxName = () => process.env.PLATO_BOX_NAME || os.hostname();
+// The name the app shows (display only: the app keys on the fingerprint). Set in More, Security; else PLATO_BOX_NAME; else the host name.
+const nameFile = path.join(dir, 'name.json');
+export const boxName = () => { try { const n = JSON.parse(fs.readFileSync(nameFile, 'utf8')).name; if (n) return n; } catch { /* not set */ } return process.env.PLATO_BOX_NAME || os.hostname(); };
+export function setBoxName(name) { const n = clip(name, 40); writeSecret(nameFile, JSON.stringify({ name: n })); try { fs.chmodSync(nameFile, 0o644); } catch { /* fine */ } return boxName(); }
 export function boxPublic() { const k = boxKeys(); return { boxSig: b64(k.sigPub), boxKx: b64(k.kxPub), fingerprint: k.fingerprint }; }
 // {"payload":"<json>","sig":"<Ed25519 over the UTF-8 payload>"}
 export function signed(obj) { const payload = JSON.stringify(obj); return { payload, sig: b64(crypto.sign(null, Buffer.from(payload, 'utf8'), boxKeys().sigPriv)) }; }
@@ -106,11 +110,11 @@ export function cancelRedirect(state) { if (!STATE_RE.test(String(state || '')))
 
 export function redeem(body = {}, { addr = '' } = {}) {
     const c = codes.get(String(body.code || '')); codes.delete(String(body.code || ''));   // single use, whatever happens next
-    if (!c || c.exp < Date.now()) throw httpError(400, 'That code is not valid or has expired. Connect again.');
+    if (!c || c.exp < Date.now()) throw httpError(400, 'That code is not valid or has expired. Connect again.', 'code_invalid');
     const verifier = String(body.verifier || '');
-    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64(sha256(Buffer.from(verifier, 'ascii'))) !== c.challenge) throw httpError(400, 'The PKCE verifier does not match.');
+    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64(sha256(Buffer.from(verifier, 'ascii'))) !== c.challenge) throw httpError(400, 'The PKCE verifier does not match.', 'code_invalid');
     p256(body.sigPub); const kx = x25519(body.kxPub); const sig = unb64(body.sigPub);
-    if (b64(sha256(Buffer.concat([sig, kx]))) !== c.dk) throw httpError(400, 'These keys are not the ones this code was made for.');
+    if (b64(sha256(Buffer.concat([sig, kx]))) !== c.dk) throw httpError(400, 'These keys are not the ones this code was made for.', 'code_invalid');
     if (body.approvePub) p256(body.approvePub);
     if (Object.values(load()).some(d => d.sigPub === body.sigPub)) throw httpError(409, 'This device key is already paired.');
     const id = `d${crypto.randomBytes(8).toString('hex')}`;
@@ -130,7 +134,7 @@ export function redeem(body = {}, { addr = '' } = {}) {
 // ---------- signing in, and signed calls ----------
 const FN_RE = /^[\w.:-]{1,120}$/;
 export function challenge({ deviceId, purpose = 'session', fn = null } = {}) {
-    const d = get(String(deviceId || '')); if (!d) throw httpError(404, 'Unknown device.');
+    const d = get(String(deviceId || '')); if (!d) throw httpError(401, 'Unknown device: connect it again.', 'device_unknown');
     if (!['session', 'fn'].includes(purpose)) throw httpError(400, 'purpose is "session" or "fn".');
     if (purpose === 'fn' && !FN_RE.test(String(fn || ''))) throw httpError(400, 'Name the function this nonce is for.');
     sweep(); if ([...nonces.values()].filter(n => n.deviceId === d.id).length >= 20) throw httpError(429, 'Too many nonces waiting for this device.');
@@ -139,14 +143,14 @@ export function challenge({ deviceId, purpose = 'session', fn = null } = {}) {
 }
 function takeNonce(nonce, deviceId, purpose, fn = null) {
     const n = nonces.get(String(nonce || '')); nonces.delete(String(nonce || ''));
-    if (!n || n.exp < Date.now() || n.deviceId !== deviceId || n.purpose !== purpose || (purpose === 'fn' && n.fn !== fn)) throw httpError(401, 'That nonce is not valid (expired, used, or for something else). Ask for a new one.');
+    if (!n || n.exp < Date.now() || n.deviceId !== deviceId || n.purpose !== purpose || (purpose === 'fn' && n.fn !== fn)) throw httpError(403, 'That nonce is not valid (expired, used, or for something else). Ask for a new one.', 'nonce');
 }
-function fresh(ts) { if (typeof ts !== 'number' || Math.abs(Date.now() - ts) > SKEW_MS) throw httpError(401, 'The signed time is too far from the box clock.'); }
+function fresh(ts) { if (typeof ts !== 'number' || Math.abs(Date.now() - ts) > SKEW_MS) throw httpError(403, 'The signed time is too far from the box clock.', 'nonce'); }
 
 export function session({ deviceId, nonce, ts, sig } = {}) {
-    const d = get(String(deviceId || '')); if (!d) throw httpError(401, 'Unknown device.');
+    const d = get(String(deviceId || '')); if (!d) throw httpError(401, 'Unknown device: connect it again.', 'device_unknown');
     takeNonce(nonce, d.id, 'session'); fresh(ts);
-    if (!verifyP256(d.sigPub, `plato-session-v1|${d.id}|${nonce}|${ts}`, sig)) { audit.record('credential', 'device-refused', { actor: `device ${d.name}`, id: d.id, via: 'app', what: 'bad session signature' }); throw httpError(401, 'The signature does not verify.'); }
+    if (!verifyP256(d.sigPub, `plato-session-v1|${d.id}|${nonce}|${ts}`, sig)) { audit.record('credential', 'device-refused', { actor: `device ${d.name}`, id: d.id, via: 'app', what: 'bad session signature' }); throw httpError(403, 'The signature does not verify.', 'sig'); }
     const token = b64(crypto.randomBytes(32)); const exp = Date.now() + TOKEN_MS; tokens.set(token, { deviceId: d.id, exp });
     const quiet = Date.now() - (d.lastSeen || 0) < 30 * 60_000; d.lastSeen = Date.now(); save();
     if (!quiet) audit.record('credential', 'device-session', { actor: `device ${d.name}`, id: d.id, via: 'app' });
@@ -155,9 +159,9 @@ export function session({ deviceId, nonce, ts, sig } = {}) {
 // For act.confirm (device key) and approve (the biometry key): the call is signed with a nonce made for this function.
 export function verifyCall(device, fnId, inputs, { nonce, ts, sig } = {}, key = 'sig') {
     takeNonce(nonce, device.id, 'fn', fnId); fresh(ts);
-    const pub = key === 'approve' ? device.approvePub : device.sigPub; if (!pub) throw httpError(403, 'This device has no approval key.');
+    const pub = key === 'approve' ? device.approvePub : device.sigPub; if (!pub) throw httpError(403, 'This device has no approval key.', 'scope');
     const digest = crypto.createHash('sha256').update(canonical(inputs ?? {}), 'utf8').digest('hex');
-    if (!verifyP256(pub, `plato-fn-v1|${device.id}|${fnId}|${digest}|${nonce}|${ts}`, sig)) throw httpError(401, 'The signature does not verify.');
+    if (!verifyP256(pub, `plato-fn-v1|${device.id}|${fnId}|${digest}|${nonce}|${ts}`, sig)) throw httpError(403, 'The signature does not verify.', 'sig');
     return true;
 }
 
@@ -177,6 +181,7 @@ export function signOut(token) { tokens.delete(token); }
 // ---------- sockets and heartbeats ----------
 export function attach(deviceId, ws) { if (!sockets.has(deviceId)) sockets.set(deviceId, new Set()); sockets.get(deviceId).add(ws); ws.on('close', () => sockets.get(deviceId)?.delete(ws)); }
 export function heartbeat(deviceId, fg) { if (fg) foreground.set(deviceId, Date.now()); }
+export function ownerSeen(deviceId) { foreground.set(deviceId, Date.now()); }
 // When an app was last in the foreground on any device (activity.js keeps the box up within 15 minutes of it).
 export function lastForeground() { return Math.max(0, ...foreground.values()); }
 export function broadcast(msg) { const s = JSON.stringify(msg); for (const set of sockets.values()) for (const ws of set) { try { ws.send(s); } catch { /* closing */ } } }

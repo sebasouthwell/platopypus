@@ -56,7 +56,7 @@ check('Allow refuses a malformed challenge', (await allow(P, { challenge: 'short
 // ---- redeem: a code made for one set of keys does not work with another ----
 const Q = phone(); const aq = await allow(Q); const qcode = new URL(aq.data.redirect).searchParams.get('code');
 const wrongKeys = await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: qcode, verifier: Q.verifier, sigPub: P.sigPub, kxPub: P.kxPub, name: 'x' } });
-check('a code redeemed with keys other than its dk is refused', wrongKeys.status === 400, wrongKeys.data?.error);
+check('a code redeemed with keys other than its dk is refused, in the contract error shape', wrongKeys.status === 400 && wrongKeys.data?.ok === false && wrongKeys.data.error?.code === 'code_invalid', JSON.stringify(wrongKeys.data));
 check('and the code is gone after that one try', (await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: qcode, verifier: Q.verifier, sigPub: Q.sigPub, kxPub: Q.kxPub } })).status === 400);
 check('a wrong PKCE verifier is refused', (await req('/api/app/v1/pair/redeem', { method: 'POST', csrf: false, body: { code: new URL((await allow(phone())).data.redirect).searchParams.get('code'), verifier: P.verifier, sigPub: P.sigPub, kxPub: P.kxPub } })).status === 400);
 
@@ -73,18 +73,18 @@ const signIn = async () => { const c = (await req('/api/app/v1/challenge', { met
 const { c: ch, ts, s: sess } = await signIn();
 check('challenge, then a signed session, gives a 10-minute token', sess.status === 200 && typeof sess.data.token === 'string' && sess.data.expires - Date.now() > 9 * 60_000, JSON.stringify(sess.data).slice(0, 80));
 const token = sess.data.token;
-check('a replayed nonce is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: ch.nonce, ts, sig: P.sign(`plato-session-v1|${id}|${ch.nonce}|${ts}`) } })).status === 401);
+check('a replayed nonce is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: ch.nonce, ts, sig: P.sign(`plato-session-v1|${id}|${ch.nonce}|${ts}`) } })).data?.error?.code === 'nonce');
 const c2 = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id } })).data;
-check('a session signed by another key is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: c2.nonce, ts: Date.now(), sig: phone().sign(`plato-session-v1|${id}|${c2.nonce}|${Date.now()}`) } })).status === 401);
+check('a session signed by another key is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: c2.nonce, ts: Date.now(), sig: phone().sign(`plato-session-v1|${id}|${c2.nonce}|${Date.now()}`) } })).data?.error?.code === 'sig');
 const c3 = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id } })).data; const old = Date.now() - 5 * 60_000;
-check('a signed time far from the box clock is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: c3.nonce, ts: old, sig: P.sign(`plato-session-v1|${id}|${c3.nonce}|${old}`) } })).status === 401);
+check('a signed time far from the box clock is refused', (await req('/api/app/v1/session', { method: 'POST', csrf: false, body: { deviceId: id, nonce: c3.nonce, ts: old, sig: P.sign(`plato-session-v1|${id}|${c3.nonce}|${old}`) } })).data?.error?.code === 'nonce');
 
 // ---- the boundary between device tokens and cookies ----
 const me = await req('/api/app/v1/me', { token, csrf: false });
 check('the device token works on /api/app/v1', me.status === 200 && me.data.deviceId === id && me.data.box.fingerprint === hello.data.fingerprint);
 check('a cookie on /api/app/v1 is refused', (await req('/api/app/v1/me', { cookie, csrf: false })).status === 400 && (await req('/api/app/v1/me', { cookie, token, csrf: false })).status === 400);
 check('a device token on a cookie route is refused', (await req('/api/devices', { token })).status === 401 && (await req('/api/files?path=.', { token })).status === 401);
-check('no token, no answer', (await req('/api/app/v1/me', { csrf: false })).status === 401);
+check('no token, no answer (code token, so the app signs in again)', await req('/api/app/v1/me', { csrf: false }).then(r => r.status === 401 && r.data.error?.code === 'token'));
 
 // ---- the socket ----
 const sockOpen = (tok) => new Promise(resolve => {
@@ -100,6 +100,63 @@ s1.ws.send(JSON.stringify({ t: 'hb', fg: true }));
 const s2 = await sockOpen('nope'.padEnd(43, 'x'));
 check('a bad token closes the socket', s2.closed === 4401, String(s2.closed));
 
+
+// ---- phase B: functions ----
+const D0 = await import('/opt/platopypus/server/lib/devices.js');
+const fnSig = (fn, inputs, nonce, ts, key = P.sig) => b64(crypto.sign('sha256', Buffer.from(`plato-fn-v1|${id}|${fn}|${crypto.createHash('sha256').update(D0.canonical(inputs), 'utf8').digest('hex')}|${nonce}|${ts}`, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }));
+const signedCall = async (fn, inputs, key) => { const c = (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id, purpose: 'fn', fn } })).data; const t = Date.now(); return req(`/api/app/v1/fn/${fn}`, { method: 'POST', token, csrf: false, body: { inputs, nonce: c.nonce, ts: t, sig: fnSig(fn, inputs, c.nonce, t, key) } }); };
+const fl = await req('/api/app/v1/functions', { token, csrf: false });
+const ids = (fl.data.functions || []).map(f => f.id);
+check('functions lists the built-ins with a hash', fl.status === 200 && /^[0-9a-f]{12}$/.test(fl.data.hash) && ['box.status', 'box.keepAlive', 'box.keepAliveClear', 'box.powerOff', 'svc.start', 'shell.new', 'shell.send', 'tunnel.open', 'handoff.approve'].every(x => ids.includes(x)), ids.slice(0, 12).join(' '));
+check('every id fits the contract and every descriptor has scope, source, result', fl.data.functions.every(f => /^[A-Za-z0-9_.-]+$/.test(f.id) && f.scope && f.source && f.result && Array.isArray(f.inputs)));
+check('a device not allowed to approve root does not see elevate.decide', !ids.includes('elevate.decide'));
+const st1 = await req('/api/app/v1/fn/box.status', { method: 'POST', token, csrf: false, body: { inputs: {} } });
+check('box.status answers with a toast and data', st1.status === 200 && st1.data.ok === true && typeof st1.data.toast === 'string' && st1.data.data?.version, JSON.stringify(st1.data).slice(0, 120));
+check('unknown inputs are refused with the field named', await req('/api/app/v1/fn/box.keepAlive', { method: 'POST', token, csrf: false, body: { inputs: { hours: 1, cmd: 'rm -rf /' } } }).then(r => r.status === 400 && r.data.error?.code === 'bad_input' && r.data.error.field === 'cmd'));
+check('out-of-range inputs are refused', await req('/api/app/v1/fn/box.keepAlive', { method: 'POST', token, csrf: false, body: { inputs: { hours: 99 } } }).then(r => r.status === 400 && r.data.error?.field === 'hours'));
+check('an unknown function is fn_unknown', await req('/api/app/v1/fn/box.nothing', { method: 'POST', token, csrf: false, body: { inputs: {} } }).then(r => r.status === 404 && r.data.error?.code === 'fn_unknown'));
+check('an act.confirm function without a signature is refused', await req('/api/app/v1/fn/box.powerOff', { method: 'POST', token, csrf: false, body: { inputs: {} } }).then(r => r.status === 403 && ['nonce', 'sig'].includes(r.data.error?.code)));
+const po = await signedCall('box.powerOff', {}, P.sig);
+check('signed with the device key it passes the check (here: no systemd, so state)', po.status === 409 && po.data.error?.code === 'state', JSON.stringify(po.data).slice(0, 120));
+check('an approve call signed with the device key is refused', await signedCall('handoff.approve', { id: 'h00000000', decision: 'approve' }, P.sig).then(r => r.status === 403 && r.data.error?.code === 'sig'));
+check('signed with the approval key it passes the check (no such hand-off: state)', await signedCall('handoff.approve', { id: 'h00000000', decision: 'approve' }, P.ap).then(r => r.status === 404 || r.data.error?.code === 'state'));
+check('a decline needs only the device key', await signedCall('handoff.approve', { id: 'h00000000', decision: 'decline' }, P.sig).then(r => r.data.error?.code !== 'sig' && r.data.error?.code !== 'nonce'));
+const opts = await req('/api/app/v1/options/shell.folders', { token, csrf: false });
+check('dynamic options answer {options, ttl}', opts.status === 200 && opts.data.options.some(o => o.value === '' && o.label === 'Home') && opts.data.ttl > 0);
+
+// ---- phase B: surfaces, manifest, stream ----
+const verOf = doc => { const { version, ...rest } = doc; void version; return crypto.createHash('sha256').update(D0.canonical(rest), 'utf8').digest('hex').slice(0, 12); };
+const h1 = await req('/api/app/v1/surface/home', { token, csrf: false });
+check('home is a document whose version is SHA-256(JCS) and its ETag', h1.status === 200 && h1.data.surface === 'home' && h1.data.version === verOf(h1.data) && h1.headers.get('etag') === `"${h1.data.version}"`, `${h1.data.version} ${h1.headers.get('etag')}`);
+check('every node has an id, unique in the surface', (() => { const seen = new Set(); let ok = true; const walk = n => { if (!n.id || seen.has(n.id)) ok = false; seen.add(n.id); (n.body || []).forEach(walk); }; h1.data.body.forEach(walk); return ok; })());
+const nm = await fetch(`${BASE}/api/app/v1/surface/home`, { headers: { authorization: `Plato ${token}`, 'If-None-Match': `"${h1.data.version}"`, 'X-Real-IP': '10.88.0.1' } });
+check('If-None-Match with the version gives 304', nm.status === 304);
+check('approvals is a document too', await req('/api/app/v1/surface/approvals', { token, csrf: false }).then(r => r.status === 200 && r.data.surface === 'approvals' && r.data.version === verOf(r.data)));
+check('an unknown surface is refused', await req('/api/app/v1/surface/nope', { token, csrf: false }).then(r => r.status === 404));
+const man = await req('/api/app/v1/manifest', { token, csrf: false });
+check('the manifest names the box, the functions hash and surface versions', man.status === 200 && man.data.functions === fl.data.hash && man.data.surfaces.home && man.data.box === hello.data.fingerprint && typeof man.data.seq === 'number', JSON.stringify(man.data).slice(0, 160));
+// A change on the box reaches an open socket as a patch from the version the app holds to the new one.
+const stream = await new Promise(resolve => {
+    const ws = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/app/v1`); const got = [];
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token }));
+    ws.onmessage = async e => { const m = JSON.parse(e.data); got.push(m); if (m.t === 'hello') { const doc = (await req('/api/app/v1/surface/home', { token, csrf: false })).data; got.doc = doc; await req('/api/app/v1/fn/box.keepAlive', { method: 'POST', token, csrf: false, body: { inputs: { hours: 2 } } }); } if ((m.t === 'patch' || m.t === 'surface') && m.surface === 'home') { ws.close(); resolve(got); } };
+    setTimeout(() => { ws.close(); resolve(got); }, 12000);
+});
+const hi = stream.find(m => m.t === 'hello'); const pt = stream.find(m => (m.t === 'patch' || m.t === 'surface') && m.surface === 'home');
+check('hello carries seq and the manifest', hi && typeof hi.seq === 'number' && hi.manifest?.functions === fl.data.hash);
+const applyOps = (doc, ops) => { const out = JSON.parse(JSON.stringify(doc)); for (const o of ops) { const parts = o.path.split('/').slice(1).map(x => x.replace(/~1/g, '/').replace(/~0/g, '~')); let cur = out; for (const k of parts.slice(0, -1)) cur = cur[k]; const last = parts.at(-1); if (Array.isArray(cur)) { const i = Number(last); if (o.op === 'add') cur.splice(i, 0, o.value); else if (o.op === 'remove') cur.splice(i, 1); else cur[i] = o.value; } else if (o.op === 'remove') delete cur[last]; else cur[last] = o.value; } return out; };
+check('keeping the box on patches home on the socket, from the held version to one that hashes right', pt && (pt.t === 'surface' ? pt.version === verOf(pt.doc) : (pt.from === stream.doc.version && verOf({ ...applyOps(stream.doc, pt.ops), version: pt.to }) === pt.to)), pt ? `${pt.t} ${pt.from || ''}→${pt.to || pt.version}` : 'no patch');
+check('box frames carry an increasing seq', stream.filter(m => typeof m.seq === 'number').every((m, i, a) => i === 0 || m.seq > a[i - 1].seq));
+await req('/api/app/v1/fn/box.keepAliveClear', { method: 'POST', token, csrf: false, body: { inputs: {} } });
+const pw = await req('/api/power?settle=0', { cookie });
+check('the box does not auto-stop while the app was used in the last 15 minutes', pw.status === 200 && (pw.data.why === 'app' || pw.data.why === 'working'), pw.data.why);
+
+// ---- the box name ----
+await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: 'Test box' } });
+check('the box name set in Security is what hello shows', (await req('/api/app/v1/hello', { csrf: false })).data.name === 'Test box');
+await req('/api/devices/box-name', { method: 'PUT', cookie, body: { name: '' } });
+check('cleared, hello falls back to the host name', (await req('/api/app/v1/hello', { csrf: false })).data.name !== 'Test box');
+
 // ---- in the Security list, then removed ----
 const list = await req('/api/devices', { cookie });
 check('the device is listed under Security with its model', list.status === 200 && list.data.items.some(d => d.id === id && d.model === 'iPhone 17 Pro' && !('sigPub' in d)));
@@ -107,7 +164,7 @@ const closed = new Promise(r => { s1.ws.onclose = e => r(e.code); setTimeout(() 
 const rv = await req(`/api/devices/${id}`, { method: 'DELETE', cookie });
 check('removing it closes its open socket at once', rv.status === 200 && (await closed) === 4001);
 check('and its token is refused on the next request', (await req('/api/app/v1/me', { token, csrf: false })).status === 401);
-check('and it cannot sign in again', (await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id } })).status === 404);
+check('and it cannot sign in again (device_unknown: the app shows connect again)', await req('/api/app/v1/challenge', { method: 'POST', csrf: false, body: { deviceId: id } }).then(r => r.status === 401 && r.data.error?.code === 'device_unknown'));
 
 // ---- five bad attempts from one address lock it out ----
 const bad = [];

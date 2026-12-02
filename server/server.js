@@ -51,6 +51,8 @@ import * as kitTools from './lib/kit/tools.js';
 import * as selfcheck from './lib/selfcheck.js';
 import * as handoff from './lib/handoff.js';
 import * as devices from './lib/devices.js';
+import * as fnReg from './lib/functions.js';
+import * as surfacesLib from './lib/surfaces.js';
 import * as workspaces from './lib/kit/workspaces.js';
 import * as zipstream from './lib/zipstream.js';
 import * as prefs from './lib/prefs.js';
@@ -1145,7 +1147,8 @@ const server = http.createServer(async (req, res) => {
             alerts.notify('signin', `A device is being connected to PlatOpypus: ${String(b.name || 'iPhone').slice(0, 60)}${b.model ? ` (${String(b.model).slice(0, 60)})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security.`);
             return send(res, 200, r);
         }
-        if (p === '/api/devices' && method === 'GET') return send(res, 200, { items: devices.list(), box: devices.boxPublic() });
+        if (p === '/api/devices' && method === 'GET') return send(res, 200, { items: devices.list(), box: { ...devices.boxPublic(), name: devices.boxName() } });
+        if (p === '/api/devices/box-name' && method === 'PUT') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); const b = await readJson(req, 4096); return send(res, 200, { name: devices.setBoxName(b.name) }); }
         { const dm = p.match(/^\/api\/devices\/(d[0-9a-f]{16})$/); if (dm && method === 'DELETE') { if (session.agent) return send(res, 403, { error: 'Not from a shell.' }); return send(res, 200, devices.revoke(dm[1], { by: `you (${session.how})` })); } }
         // Hand-offs: work agents propose for an app, approved and started by the user (server/lib/handoff.js).
         if (p === '/api/handoffs' && method === 'GET') return send(res, 200, { items: handoff.list({ app: url.searchParams.get('app') || null }) });
@@ -1324,52 +1327,79 @@ setInterval(() => zoned.ensure().catch(e => console.error(e)), 60_000);
 audit.onRecord(alerts.fromAudit);
 auth.events.on('signin', alerts.fromAuth);
 
-// ---------- the phone app (server/lib/devices.js; docs/APP-API.md) ----------
+// ---------- the phone app (server/lib/devices.js, functions.js, surfaces.js; docs/APP-API.md) ----------
+fnReg.setup({ shells, agents, version: () => RUNNING_VERSION });
+surfacesLib.setup({ shells, title: () => devices.boxName() });
+surfacesLib.start();
+fnReg.onJob((deviceId, ev) => surfacesLib.event(deviceId, ev));
+activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => surfacesLib.event(null, { kind: 'toast', text: 'The box is idle and will power off in about 5 minutes. Keep it on?', fn: 'box.keepAlive' }) });
+// Every error on /api/app/v1 is {ok:false, error:{code, message, field?, retry?}}.
+function appError(res, e) {
+    const status = e.status || 500;
+    const code = e.code || (status === 401 ? 'token' : status === 403 ? 'scope' : status === 404 ? 'fn_unknown' : status === 409 ? 'state' : status === 429 ? 'rate' : status >= 500 ? 'failed' : 'bad_input');
+    const message = status >= 500 && !e.code ? 'Something went wrong on the box.' : String(e.message || 'Error').slice(0, 500);
+    return send(res, status, { ok: false, error: { code, message, ...(e.field ? { field: e.field } : {}), ...(status === 429 ? { retry: 900 } : {}) } }, status === 429 ? { 'Retry-After': '900' } : {});
+}
 async function appApi(req, res, p, method) {
-    if (auth.hasSessionCookie(req)) return send(res, 400, { error: 'This API takes device tokens, not cookies.' });
-    if (!auth.originAllowed(req)) return send(res, 403, { error: 'Bad origin.' });
-    const r = p.slice('/api/app/v1/'.length);
-    const fail = (what, e) => { auth.recordFailure(req, what); throw e; };
+    const E = (status, code, message) => Object.assign(new Error(message), { status, code });
     try {
+        if (auth.hasSessionCookie(req)) throw E(400, 'bad_input', 'This API takes device tokens, not cookies.');
+        if (!auth.originAllowed(req)) throw E(403, 'scope', 'Bad origin.');
+        const r = p.slice('/api/app/v1/'.length);
+        const fail = (what, e) => { auth.recordFailure(req, what); throw e; };
         // Without a token: rate-limited by nginx (login zone) and by the sign-in lockout.
         if (r === 'hello' && method === 'GET') { const l = creds.summary(false); return send(res, 200, { app: 'platopypus', api: 1, name: devices.boxName(), version: RUNNING_VERSION, signIn: { passkey: l.hasPasskeys, password: l.passwordSet, totp: l.totp }, ...devices.boxPublic() }); }
         if (['pair/redeem', 'challenge', 'session'].includes(r)) {
-            if (method !== 'POST') return send(res, 405, { error: 'POST only.' });
-            if (auth.lockedOut(req)) return send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+            if (method !== 'POST') throw E(405, 'bad_input', 'POST only.');
+            if (auth.lockedOut(req)) throw E(429, 'rate', 'Too many attempts. Try again in a few minutes.');
             const b = await readJson(req, 16 * 1024);
             if (r === 'pair/redeem') {
                 let out; try { out = devices.redeem(b, { addr: auth.clientAddr(req) }); } catch (e) { fail('device pairing', e); }
                 alerts.notify('signin', `New device connected to PlatOpypus: ${out.device.name}${out.device.model ? ` (${out.device.model})` : ''}\nfrom ${auth.clientAddr(req)}\nNot you? Remove it in More → Security → Signed-in devices.`);
                 return send(res, 200, out.reply);
             }
-            if (r === 'challenge') { try { return send(res, 200, devices.challenge(b)); } catch (e) { if (e.status === 404) fail('device challenge', e); throw e; } }
+            if (r === 'challenge') { try { return send(res, 200, devices.challenge(b)); } catch (e) { if (e.code === 'device_unknown') fail('device challenge', e); throw e; } }
             try { return send(res, 200, devices.session(b)); } catch (e) { fail('device session', e); }
         }
         // Everything else needs a device token.
         const who = devices.fromRequest(req);
-        if (!who) return send(res, 401, { error: 'Sign in with the device key (challenge, then session).' });
-        if (r === 'me' && method === 'GET') { const d = who.device; return send(res, 200, { deviceId: d.id, name: d.name, scopes: d.scopes, approveRoot: !!d.approveRoot, box: { name: devices.boxName(), ...devices.boxPublic(), version: RUNNING_VERSION } }); }
+        if (!who) throw E(401, 'token', 'Sign in with the device key (challenge, then session).');
+        const d = who.device;
+        if (r === 'me' && method === 'GET') return send(res, 200, { deviceId: d.id, name: d.name, scopes: d.scopes, approveRoot: !!d.approveRoot, box: { name: devices.boxName(), ...devices.boxPublic(), version: RUNNING_VERSION } });
         if (r === 'signout' && method === 'POST') { devices.signOut(who.token); return send(res, 200, { ok: true }); }
-        return send(res, 404, { error: 'Not in this version of the box (surfaces, functions and push come next).' });
+        if (r === 'functions' && method === 'GET') return send(res, 200, await fnReg.list(d));
+        if (r === 'manifest' && method === 'GET') return send(res, 200, await surfacesLib.manifest(d, surfacesLib.nextSeq()));
+        { const om = r.match(/^options\/([\w.:-]{1,160})$/); if (om && method === 'GET') return send(res, 200, await fnReg.options(om[1])); }
+        { const fm = r.match(/^fn\/([A-Za-z0-9_.:-]{1,160})$/); if (fm && method === 'POST') { const b = await readJson(req, 64 * 1024); devices.ownerSeen(d.id); return send(res, 200, await fnReg.call(d, fm[1], b)); } }
+        { const sm = r.match(/^surface\/(.{1,120})$/); if (sm && method === 'GET') {
+            const doc = await surfacesLib.build(d, decodeURIComponent(sm[1]));
+            surfacesLib.fetched(d, doc);
+            const tag = `"${doc.version}"`;
+            if (String(req.headers['if-none-match'] || '').split(',').map(x => x.trim().replace(/^W\//, '')).includes(tag)) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache', ...securityHeaders() }); return res.end(); }
+            return send(res, 200, doc, { ETag: tag, 'Cache-Control': 'no-cache' });
+        } }
+        throw E(404, 'fn_unknown', 'Not in this version of the box.');
     } catch (e) {
-        return send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong on the box.' });
+        return appError(res, e);
     }
 }
 function appSocket(ws, req) {
-    let device = null;
+    let device = null, sock = null;
     const t = setTimeout(() => { if (!device) ws.close(4401, 'auth first'); }, 5000);
-    const hb = setInterval(() => { if (device) { try { ws.send(JSON.stringify({ t: 'hb', ts: Date.now() })); } catch { /* closing */ } } }, 30_000);
+    const hb = setInterval(() => { if (device) { try { ws.send(JSON.stringify({ t: 'hb' })); } catch { /* closing */ } } }, 30_000);
     ws.on('close', () => { clearTimeout(t); clearInterval(hb); });
-    ws.on('message', data => {
+    ws.on('message', async data => {
         let m; try { m = JSON.parse(String(data)); } catch { return ws.close(4400, 'not json'); }
         if (!device) {
             const who = m?.t === 'auth' ? devices.fromToken(m.token) : null;
             if (!who) { auth.recordFailure(req, 'device socket'); return ws.close(4401, 'bad token'); }
             device = who.device; clearTimeout(t); devices.attach(device.id, ws);
-            return ws.send(JSON.stringify({ t: 'hello', deviceId: device.id, ts: Date.now() }));
+            sock = await surfacesLib.open(ws, device);
+            return;
         }
         if (!devices.get(device.id)) return ws.close(4001, 'device removed');
         if (m?.t === 'hb') devices.heartbeat(device.id, m.fg === true);
+        else if (sock) surfacesLib.message(sock, m || {});
     });
 }
 auth.events.on('lockout', alerts.fromAuth);

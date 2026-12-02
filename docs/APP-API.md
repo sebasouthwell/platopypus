@@ -1,7 +1,8 @@
-# The phone app API (contract v0.1, phase A: connecting)
+# The phone app API (contract v0.2: connecting, functions, surfaces, stream)
 
 The PlatOpypus iOS app talks to the box through `/api/app/v1/*` and one WebSocket, `/ws/app/v1`. Code:
-`server/lib/devices.js`, routes in `server/server.js` (`appApi`, `appSocket`), the Allow page in `web/connect.*`.
+`server/lib/devices.js`, `server/lib/functions.js`, `server/lib/surfaces.js`, routes in `server/server.js` (`appApi`, `appSocket`), the Allow page
+in `web/connect.*`.
 
 ## Rules
 
@@ -41,10 +42,55 @@ only, no fractions.
 | `POST /api/app/v1/signout` | Drops this token. |
 | `WS /ws/app/v1` | First frame `{"t":"auth","token"}` within 5 s, else closed (4401). Box: `{"t":"hello"}`, then `{"t":"hb"}` every 30 s. App: `{"t":"hb","fg":true}` every 60 s. Closed with 4001 when the device is removed. |
 
-Signed calls (phase B, `POST /api/app/v1/fn/<id>`): `act.confirm` and `approve` add `{nonce, ts, sig}` with sig over
-`plato-fn-v1|<deviceId>|<id>|<sha256 hex of canonical inputs>|<nonce>|<ts>` (approve: with the approvePub key).
-`devices.verifyCall()` checks it.
+## Errors
+
+Every error on `/api/app/v1` is `{ok:false, error:{code, message, field?, retry?}}`: 400 `bad_input` (+field) or
+`code_invalid`; 401 `token` (sign in again, retry once) or `device_unknown` (connect again); 403 `scope`,
+`approve_root_off`, `sig`, `nonce` (new nonce, retry once); 404 `fn_unknown` (refetch functions) or `surface_unknown`;
+409 `state`/`busy`; 429 `rate` (+Retry-After); 502 `failed` (message = the last error line).
+
+## Functions
+
+`GET /api/app/v1/functions` → `{hash, functions:[{id, title, subtitle?, icon, source, scope, confirm?, destructive?,
+inputs, result, longRunning?, root?}]}`, only what this device's scopes allow (root functions only with approveRoot).
+Inputs: `{name, label, type: string|integer|boolean|enum|text|secret, required, default?, options?:[{value,label}],
+dynamic?, min?, max?, maxLength?, pattern?}`. `GET /api/app/v1/options/<dynamic>` → `{options, ttl}`.
+
+`POST /api/app/v1/fn/<id>` `{inputs}`; `act.confirm` and `approve` add `{nonce, ts, sig}`, nonce from `challenge`
+with `purpose:"fn", fn:<id>`, sig over `plato-fn-v1|<deviceId>|<id>|<sha256 hex of JCS(inputs)>|<nonce>|<ts>` (approve:
+the approvePub key; a deny or decline takes the device key). The box checks every input against the descriptor:
+unknown names, types, choices, ranges, and dynamic values against what the list says now. Result:
+`{ok:true, toast?, surface?, open?, data?}`; a long-running one answers `{ok:true, job:{id,title}}` at once and reports
+on the socket (`event` kind `job`). Every call that changes something is in the audit log.
+
+Built-ins: `box.status`, `box.keepAlive` (hours 1–24), `box.keepAliveClear`, `box.powerOff` (act.confirm),
+`svc.start|stop|restart` (stop, and any live service, need act.confirm), `svc.logs` (→ surface `logs/<name>`),
+`shell.new` (→ open `shell/<name>`), `shell.send`, `tunnel.open`, `tunnel.close`, `elevate.decide` (approve, root),
+`handoff.approve` (approve). Projects: `live.<project>.<service>.start|stop|restart|logs|action.<n>|group.<g>.<n>` from
+PORTHOLE.md (act, or act.confirm when the action confirms, restarts or stops first; approve when the service runs as
+root; a group action's `item` comes from the dynamic list `live.<project>.<service>.group.<g>`, `__all` where allowed).
+`.platorun` servers: `run.<name>.start|stop` (act.confirm, the confirm text names the command).
+
+## Surfaces, manifest and stream
+
+`GET /api/app/v1/surface/<name>` for `home`, `approvals`, `live/<project>`, `logs/<service>`:
+`{surface, version, title, back?, data?, body:[Node]}`. `version` = the first 12 hex of SHA-256(JCS(document without
+version)), sent as the ETag; `If-None-Match` gives 304. Every node has an id unique in its surface; nodes whose function
+the device cannot call are left out. `GET /api/app/v1/manifest` → `{box, seq, functions, surfaces:{name: version}}`.
+
+On `/ws/app/v1`, box frames carry `seq` (per process): `hello` (with the manifest), `patch` (`from` and `to` are
+versions; RFC 6902 ops into the document at `from`), `surface` (the whole document when smaller), `functions` (new hash),
+`event` (`job`, `toast`, `log`), `hb`. The box patches only surfaces this device has fetched. `{"t":"sub","logs":["svc.<slug>"]}`
+streams a log node's new lines.
+
+Owner activity: `{"t":"hb","fg":true}` and any call mark the owner as present. The box answers "do not power off" for
+15 minutes after that; idle within 30 minutes of it, it first sends a toast (with `box.keepAlive`) and waits 5 more
+minutes before saying yes.
+
+The box name the app shows is set in More, Security (else `PLATO_BOX_NAME`, else the host name); it is display only.
 
 ## Testing
 
-`node /opt/test/app-pair.mjs` in the test box plays the phone through the whole flow and checks the boundaries.
+`node /opt/test/app-pair.mjs` in the test box plays the phone: pairing, sign-in, the boundaries, functions, signed calls,
+surfaces, the stream. `node test/connect-browser.mjs` on the dev machine runs the Allow page's passkey re-check in
+headless Chrome with a virtual authenticator.

@@ -120,8 +120,25 @@ export async function status({ settle = 0 } = {}) {
     return { at: now, agents: out, working: out.filter(a => a.working).map(a => a.name), keepAlive: keepAlive() };
 }
 
+// The phone app: when its owner last used it (foreground heartbeat or a call), and who to warn before a stop.
+let ownerSeen = () => 0, warn = () => {};
+export function setOwner({ seen, onWarn }) { if (seen) ownerSeen = seen; if (onWarn) warn = onWarn; }
+const OWNER_MS = 15 * 60_000, WARN_WINDOW_MS = 30 * 60_000, GRACE_MS = 5 * 60_000;
+let warnAt = null;
 // The answer for whoever asks: stop = it may be powered off now.
 export function decide(st) {
+    const owner = ownerSeen(); const now = Date.now();
+    const base = decideBase(st);
+    if (!base.stop) { warnAt = null; return base; }
+    if (owner && now - owner < OWNER_MS) { warnAt = null; return { stop: false, why: 'app', message: `You used the app ${Math.max(1, Math.round((now - owner) / 60000))} min ago; not stopping yet.` }; }
+    // Idle, and the owner was around in the last 30 minutes: warn once, and say yes only after 5 more idle minutes.
+    if (owner && now - owner < WARN_WINDOW_MS) {
+        if (!warnAt) { warnAt = now; try { warn(); } catch { /* best effort */ } }
+        if (now - warnAt < GRACE_MS) return { stop: false, why: 'warning', message: `Idle: powering off in about ${Math.ceil((GRACE_MS - (now - warnAt)) / 60000)} min unless kept on.` };
+    }
+    return base;
+}
+function decideBase(st) {
     if (st.keepAlive) return { stop: false, why: 'keep-alive', message: `Kept on until ${new Date(st.keepAlive.until).toUTCString()}${st.keepAlive.reason ? ` (${st.keepAlive.reason})` : ''}.` };
     if (st.working.length) return { stop: false, why: 'working', message: `${st.working.length === 1 ? 'An agent is' : st.working.length + ' agents are'} working (${st.working.join(', ')}); not stopping this round.` };
     return { stop: true, why: 'idle', message: 'No agent is working and the box is not kept on.' };

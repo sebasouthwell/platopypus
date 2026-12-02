@@ -1123,6 +1123,14 @@ phone's Update button. Mechanism:
   Remove (cuts the device off at once, socket included). Alerts and audit lines for every step; nginx throttles the
   app's sign-in routes; `plato reset-auth` forgets devices (`--rotate-box-key` changes the box key).
 
+- **2.30.0**: The phone app's functions and screens (docs/APP-API.md, contract v0.2). Functions: the box's own
+  (status, keep on, power off, services, shells, tunnels, root requests, hand-offs), each PORTHOLE.md service's start,
+  stop, actions and groups, and .platorun servers, with typed inputs the box checks and signed calls for anything that
+  needs confirming or approving. Screens generated on the box (home, approvals, each live project, service logs) with
+  versions, 304s and live patches over the socket, plus a manifest. The box stays up for 15 minutes after the app was
+  used and warns 5 minutes before an automatic power-off. A box name for the app (More, Security). One error shape
+  for the whole app API.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.
