@@ -45,7 +45,7 @@ if ((process.env.PLATO_RUN_AS || process.env.PORTHOLE_RUN_AS) === 'agent' || (pr
         if (!login.ok) throw new Error('this shell has no Porthole token (start it as an agent-user shell)');
         const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
         const call = async (p, method = 'GET', body) => { const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { ...headers, cookie }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) }); const d = await r.json().catch(() => ({})); if (!r.ok) { console.error(d.error || `HTTP ${r.status}`); process.exit(1); } return d; };
-        if (cmd === 'ls') { for (const i of await call('/api/vault')) for (const f of i.fields) console.log(`${f.env.padEnd(28)}  ${i.provider.padEnd(16)}  ${i.scope === 'general' ? 'general' : 'project:' + i.scope}  ${i.name}`); }
+        if (cmd === 'ls') { for (const i of await call('/api/vault')) for (const f of i.fields) console.log(`${f.env.padEnd(28)}  ${i.provider.padEnd(16)}  ${i.scope === 'general' ? 'general' : 'project:' + (i.projects?.length ? i.projects : [i.scope]).join(',')}  ${i.name}`); }
         else if (cmd === 'run') { const r = parseRun(); runPlan = { values: (await call('/api/agent/vault', 'POST', { names: r.names, cmd: r.text, pid: process.pid })).env, command: r.command }; }
         else if (cmd === 'get') { if (!arg) { console.error('usage: vault get <ENV_NAME>'); process.exit(2); } process.stdout.write(String((await call('/api/agent/vault', 'POST', { name: arg, pid: process.pid })).value)); }
         else if (cmd === 'env') { for (const [k, v] of Object.entries((await call('/api/agent/vault', 'POST', { pid: process.pid })).env)) console.log(`export ${k}=${sq(v)}`); }
@@ -67,14 +67,15 @@ const note = (action, ev) => { try { audit?.record('credential', action, { actor
 function sq(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
 function missing(name) {
     const all = vault.list().find(i => i.fields.some(f => f.env === name));
-    return all ? `${name} belongs to project ${all.scope}; run vault from that project's main folder (/${all.scope}), not elsewhere or a sub-folder` : `no variable named ${name} (try: vault ls)`;
+    const ps = all ? (all.projects?.length ? all.projects : [all.scope]) : [];
+    return all ? `${name} belongs to project${ps.length > 1 ? 's' : ''} ${ps.join(', ')}; run vault from ${ps.length > 1 ? 'one of those projects\' main folders' : 'that project\'s main folder'} (${ps.map(x => '/' + x).join(', ')}), not elsewhere or a sub-folder` : `no variable named ${name} (try: vault ls)`;
 }
 
 switch (cmd) {
     case 'ls': {
         const items = vault.list();
         if (!items.length) { console.log('vault is empty — add credentials from the Vault tab in Porthole'); break; }
-        const rows = items.flatMap(i => i.fields.map(f => [f.env, i.provider, i.style, i.scope === 'general' ? 'general' : 'project:' + i.scope, i.name + (i.oauth ? (i.oauth.connected ? ' (connected)' : ' (not connected)') : '') + (i.inShells ? ' · in new shells' : '')]));
+        const rows = items.flatMap(i => i.fields.map(f => [f.env, i.provider, i.style, i.scope === 'general' ? 'general' : 'project:' + (i.projects?.length ? i.projects : [i.scope]).join(','), i.name + (i.oauth ? (i.oauth.connected ? ' (connected)' : ' (not connected)') : '') + (i.inShells ? ' · in new shells' : '')]));
         const w = Math.max(...rows.map(r => r[0].length));
         for (const r of rows) console.log(`${r[0].padEnd(w)}  ${r[1].padEnd(16)}  ${r[2].padEnd(9)}  ${r[3]}  ${r[4]}`);
         break;

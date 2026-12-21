@@ -409,7 +409,7 @@ async function handle(req, res) {
                     return send(res, 200, { env: Object.fromEntries(want.map(n => [n, env[n]])) });
                 }
                 if (b.name) {
-                    if (!(b.name in env)) { const it = vault.list().find(i => i.fields.some(f => f.env === b.name)); return send(res, 404, { error: it ? `${b.name} belongs to project ${it.scope}; run vault get from that project's main folder (/${it.scope}), not elsewhere or a sub-folder` : `no variable named ${b.name} (try: vault ls)` }); }
+                    if (!(b.name in env)) { const it = vault.list().find(i => i.fields.some(f => f.env === b.name)); return send(res, 404, { error: it ? `${b.name} belongs to ${it.projects?.length > 1 ? 'projects' : 'project'} ${(it.projects?.length ? it.projects : [it.scope]).join(', ')}; run vault get from ${it.projects?.length > 1 ? 'one of those projects\' main folders' : 'that project\'s main folder'} (${(it.projects?.length ? it.projects : [it.scope]).map(x => '/' + x).join(', ')}), not elsewhere or a sub-folder` : `no variable named ${b.name} (try: vault ls)` }); }
                     log('vault', `"${session.agent}" read ${b.name} from ${pr.cwd}`);
                     audit.record('credential', 'agent-read', { actor: `shell "${session.agent}"`, via: 'vault get', cwd: pr.cwd, names: [b.name] });
                     return send(res, 200, { value: env[b.name] });

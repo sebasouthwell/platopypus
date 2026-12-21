@@ -1188,6 +1188,18 @@ phone's Update button. Mechanism:
 - **2.35.2**: Web bridge rows for files, git and projects (move, trash, public transfer links, git commit/push/pull/clone, repo and upgrade need confirm; folders holding protected files cannot be zipped, downloaded or shared). GET /api/shells gives each agent shell its status line. docs/app-fixtures: real bridged responses for the app's builders (test/fixtures.mjs regenerates them).
 
 - **2.35.3**: App fixtures fixed: only secret-looking values are redacted (agent and action keys kept), a real 201 for POST /api/shells, a clean history sample.
+- **2.36.0**: A Vault entry can go to several projects. Scope is General or **Projects**: a list of up to 20 project
+  folders, each added with the folder browser; every listed project's main folder gets it (sub-folders still do not).
+  State: entries gain `projects` (a list); `scope` stays "general" or the first project, so older clients and the
+  phone app keep reading it. Entries saved before 2.36 have only `scope` and are read as a one-item list; nothing is
+  rewritten on update. Two entries may not set the same variable in a project they both reach. `vault ls` and the
+  "run it from the project's main folder" message name every project.
+  Self-check runs: a run where every finding waits on an upstream release and nothing changed reports **Waiting on
+  upstream** (not "fixed"), in the run list and the alert. A new finding bundled in a tool that already waits
+  upstream at the installed version is marked waiting at scan time, with no agent run. Box runs wait (up to 30
+  minutes) for Ubuntu's unattended-upgrades or another apt to finish before starting, and packages unattended-upgrades
+  changed during a run are listed apart from the run's own (apt's history log). The default schedule moves from 06:00
+  to 07:30, clear of Ubuntu's daily upgrade; a schedule you saved is kept.
 
 ## Release checklist
 

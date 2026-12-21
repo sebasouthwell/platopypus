@@ -51,7 +51,7 @@ const SEV = ['info', 'low', 'moderate', 'high', 'critical'];
 const sevN = s => Math.max(0, SEV.indexOf(s));
 
 // ---------- settings ----------
-const DEFAULTS = { enabled: true, cron: '0 6 * * *', alert: true, alertSeverity: 'high', autoTargets: [], autoSeverity: 'high', autoRoot: false, autoApply: false, agent: 'claude', model: '' };
+const DEFAULTS = { enabled: true, cron: '30 7 * * *', alert: true, alertSeverity: 'high', autoTargets: [], autoSeverity: 'high', autoRoot: false, autoApply: false, agent: 'claude', model: '' };
 export function settings() { return { ...DEFAULTS, ...readJ(f('settings.json'), {}) }; }
 export function setSettings(b = {}) {
     const s = settings();
@@ -306,7 +306,7 @@ async function boxFindings() {
     const other = await installedElsewhere().catch(e => { log('selfcheck', `installed software: ${e.message}`); return { packages: [], bins: [], jars: 0 }; });
     if (other.packages.length) {
         let f2 = []; try { f2 = await packageFindings(T, other.packages); } catch (e) { log('selfcheck', `OSV (installed): ${e.message}`); }
-        for (const x of f2) { const origins = other.packages.filter(y => y.ecosystem === x.ecosystem && y.name === x.name && y.version === x.version).map(y => y.origin); out.push({ ...x, area: 'installed', origin: origins[0] || null, note: [x.note, origins.length ? `Installed by ${origins.slice(0, 2).join('; ')}${origins.length > 2 ? '…' : ''}` : null].filter(Boolean).join(' ') }); }
+        for (const x of f2) { const from = other.packages.filter(y => y.ecosystem === x.ecosystem && y.name === x.name && y.version === x.version); const origins = from.map(y => y.origin); const bundledIn = from.length && from.every(y => y.bundledIn && y.bundledIn.name === from[0].bundledIn.name && y.bundledIn.version === from[0].bundledIn.version) ? from[0].bundledIn : null; out.push({ ...x, area: 'installed', origin: origins[0] || null, ...(bundledIn ? { bundledIn } : {}), note: [x.note, origins.length ? `Installed by ${origins.slice(0, 2).join('; ')}${origins.length > 2 ? '…' : ''}` : null].filter(Boolean).join(' ') }); }
     }
     const bf = await binaryFindings(other.bins).catch(() => ({ findings: [], rows: [] })); out.push(...bf.findings);
     const byKind = {}; for (const p2 of other.packages) { const k = p2.origin.split(' ')[0] === 'npm' ? 'npm global' : p2.origin.startsWith('pip') ? 'pip' : p2.origin.startsWith('jar') ? 'Java (jars)' : p2.origin.startsWith('Go') ? 'Go modules in binaries' : p2.origin; byKind[k] = (byKind[k] || 0) + 1; }
@@ -358,7 +358,7 @@ async function installedElsewhere() {
     const pkgs = []; const addAll = (list, origin) => { for (const p of list) pkgs.push({ ...p, origin }); };
     // npm global (system and per-user prefixes)
     const npmDirs = ['/usr/lib/node_modules', '/usr/local/lib/node_modules', ...homes().flatMap(h => [path.join(h, '.npm-global', 'lib', 'node_modules'), path.join(h, '.local', 'lib', 'node_modules')])];
-    for (const d of npmDirs.filter(x => fs.existsSync(x))) for (const p of installedNodeModules(path.dirname(d))) pkgs.push({ ...p, file: d, origin: p.top && p.top !== p.name ? `npm global ${p.top} (bundled; update ${p.top})` : `npm global ${p.name}` });
+    for (const d of npmDirs.filter(x => fs.existsSync(x))) { const mods = installedNodeModules(path.dirname(d)); const tops = new Map(mods.filter(m => !m.top).map(m => [m.name, m.version])); for (const p of mods) pkgs.push({ ...p, file: d, origin: p.top && p.top !== p.name ? `npm global ${p.top} (bundled; update ${p.top})` : `npm global ${p.name}`, bundledIn: p.top && p.top !== p.name && tops.get(p.top) ? { name: p.top, version: tops.get(p.top) } : null }); }
     // Python outside apt
     for (const sp of sitePackages()) addAll(pyDistInfo(sp, sp), `pip (${sp})`);
     // Ruby gems
@@ -441,12 +441,19 @@ function staleProcesses(services) {
 
 // Findings an agent marked as waiting on an upstream release: kept out of fixing until that package or tool has a
 // newer version (npm is looked up; others are offered again after 30 days).
-async function markWaiting(ts) {
+export async function markWaiting(ts) {
     const w = readJ(f('upstream.json'), {}); const latest = new Map(); let changed = false;
     for (const [id, e] of Object.entries(w)) {
         let gone = Date.now() - e.at > (e.ecosystem === 'npm' ? 90 : 30) * 86400_000;
         if (!gone && e.ecosystem === 'npm') { if (!latest.has(e.on)) latest.set(e.on, await latestNpm(e.on)); const now = latest.get(e.on); if (now && cmpVer(now, e.version) > 0) gone = true; }
         if (gone) { delete w[id]; changed = true; }
+    }
+    // A new finding bundled in a tool that is already waiting at the version installed now: that tool has no newer
+    // release, so nothing local can fix this one either. Marked straight away instead of starting an agent to find out.
+    for (const t of ts) for (const x of t.findings) {
+        if (w[x.id] || !x.bundledIn) continue;
+        const e = Object.values(w).find(v => v.ecosystem === 'npm' && v.on === x.bundledIn.name && v.version === x.bundledIn.version);
+        if (e) { w[x.id] = { on: e.on, ecosystem: 'npm', version: e.version, why: `Bundled in ${e.on} ${e.version}, which is its latest release and already waits on the next one.`, at: Date.now(), auto: true }; changed = true; }
     }
     if (changed) writeJ(f('upstream.json'), w);
     for (const t of ts) { for (const x of t.findings) if (w[x.id]) x.waiting = { on: w[x.id].on, version: w[x.id].version, why: w[x.id].why, since: w[x.id].at }; t.waiting = t.findings.filter(x => x.waiting).length; }
@@ -615,7 +622,7 @@ async function startAgent(r, cwd, prompt) {
     r.shell = name; saveRun(r); addLog(r, `Agent ${s.agent} started in ${cwd} (shell ${name}).`);
     return name;
 }
-const FINDINGS_HELP = 'selfcheck_findings lists them (package or tool, installed version, the version that fixes it, advisories). Use selfcheck_log for a line on each step (the user reads it). Findings only an upstream release can fix (bundled in a tool already at its latest version, no fixed release yet): mark them with selfcheck_waiting rather than leaving the run partial; if everything else is fixed, your status is fixed. Finish with selfcheck_report.';
+const FINDINGS_HELP = 'selfcheck_findings lists them (package or tool, installed version, the version that fixes it, advisories). Use selfcheck_log for a line on each step (the user reads it). Findings only an upstream release can fix (bundled in a tool already at its latest version, no fixed release yet): mark them with selfcheck_waiting rather than leaving the run partial; if everything else is fixed, your status is fixed. If every finding is waiting on upstream and you changed nothing, your status is waiting. Finish with selfcheck_report.';
 
 async function runProject(r) {
     const root = gitRoot(r.path);
@@ -776,7 +783,29 @@ export function checkDriftAfterUpdate() {
 }
 
 // ----- the box: elevation for the run, nginx snapshot first -----
+// Ubuntu's own unattended-upgrades (apt-daily-upgrade, around 06:00) holds the dpkg lock while it runs: wait for it
+// (up to 30 minutes) so the agent's apt-get does not fail on the lock half-way.
+async function aptBusy() { const p = await sh('pgrep', ['-f', '^(/usr/bin/)?(apt-get|apt|dpkg) |^/usr/bin/python3 /usr/bin/unattended-upgrade'], { timeout: 5000 }); return p.ok && p.out.trim().length > 0; }
+async function waitForApt(r) {
+    if (!await aptBusy()) return;
+    addLog(r, 'Another package update is running (Ubuntu\'s unattended-upgrades or apt): waiting for it to finish first.');
+    const t0 = Date.now(); while (Date.now() - t0 < 30 * 60_000) { await new Promise(ok => setTimeout(ok, 15_000)); if (!await aptBusy()) { addLog(r, 'It finished; starting.'); return; } }
+    addLog(r, 'Still running after 30 minutes; starting anyway (apt may wait for its lock).');
+}
+// Packages apt's history says something other than this run changed between `from` and now (unattended-upgrades).
+export function changedOutside(from) {
+    let txt = ''; try { txt = fs.readFileSync('/var/log/apt/history.log', 'utf8'); } catch { return new Set(); }
+    const out = new Set();
+    for (const block of txt.split(/\n\s*\n/)) {
+        const sd = block.match(/^Start-Date: (\d{4}-\d\d-\d\d)\s+(\d\d:\d\d:\d\d)/m); if (!sd) continue;
+        if (new Date(`${sd[1]}T${sd[2]}`).getTime() < from - 60_000) continue;
+        if (!/^Commandline: .*unattended-upgrade/m.test(block) && /^Commandline:/m.test(block)) continue;
+        for (const m of block.matchAll(/^(?:Upgrade|Install|Remove|Purge|Downgrade): (.+)$/gm)) for (const pkg of m[1].matchAll(/([a-z0-9][a-z0-9+.-]*)(?::[a-z0-9]+)? \(/g)) out.add(pkg[1]);
+    }
+    return out;
+}
 async function runBox(r) {
+    await waitForApt(r); r.aptFrom = Date.now();
     const snap = path.join(DIR, 'snapshots', `box-${r.id}.tgz`); fs.mkdirSync(path.dirname(snap), { recursive: true, mode: 0o700 });
     if (fs.existsSync('/etc/nginx')) { const t = await sh('tar', ['-czf', snap, '-C', '/', 'etc/nginx', ...(fs.existsSync('/etc/letsencrypt/renewal') ? ['etc/letsencrypt/renewal'] : [])], { timeout: 60_000 }); if (t.ok) { r.snapshot = snap; addLog(r, 'Snapshotted /etc/nginx before any change.'); } }
     const before = await sh('dpkg-query', ['-W', '-f=${binary:Package} ${Version}\n'], { timeout: 30_000 }); r.pkgsBefore = before.out.length < 2_000_000 ? before.out : '';
@@ -793,11 +822,14 @@ async function runBox(r) {
     else addLog(r, 'Root commands wait for your approval on the phone (elevate), one by one.');
     await waitShell(name, 90 * 60_000); if (r.grantRoot) elevate.grant(name, 0); r = getRun(r.id);
     const after = await sh('dpkg-query', ['-W', '-f=${binary:Package} ${Version}\n'], { timeout: 30_000 });
-    const b = new Map((r.pkgsBefore || '').split('\n').map(l => l.split(' '))); r.upgraded = after.out.split('\n').map(l => l.split(' ')).filter(([p, v]) => p && b.has(p) && b.get(p) !== v).map(([p, v]) => `${p} ${b.get(p)} → ${v}`).slice(0, 300); delete r.pkgsBefore;
+    const b = new Map((r.pkgsBefore || '').split('\n').map(l => l.split(' '))); const changed = after.out.split('\n').map(l => l.split(' ')).filter(([p, v]) => p && b.has(p) && b.get(p) !== v); delete r.pkgsBefore;
+    const outside = changedOutside(r.aptFrom || r.started); const isOut = p => outside.has(p.split(':')[0]);
+    r.upgraded = changed.filter(([p]) => !isOut(p)).map(([p, v]) => `${p} ${b.get(p)} → ${v}`).slice(0, 300);
+    r.outside = changed.filter(([p]) => isOut(p)).map(([p, v]) => `${p} ${b.get(p)} → ${v}`).slice(0, 300);
     const nt = fs.existsSync('/etc/nginx') ? await sh('nginx', ['-t']) : { ok: true };
     const run1 = await sh('systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain'], { timeout: 15_000 }); const now = run1.out.split('\n').map(l => l.split(/\s+/)[0]).filter(Boolean);
     r.stopped = (r.servicesBefore || []).filter(s => !now.includes(s) && !/^(run-|user@|session-)/.test(s)); delete r.servicesBefore;
-    addLog(r, `${r.upgraded.length} package${r.upgraded.length === 1 ? '' : 's'} changed.${r.stopped.length ? ` Not running any more: ${r.stopped.join(', ')}.` : ''}`);
+    addLog(r, `${r.upgraded.length} package${r.upgraded.length === 1 ? '' : 's'} changed.${r.outside.length ? ` ${r.outside.length} more changed meanwhile by Ubuntu's unattended-upgrades, not this run.` : ''}${r.stopped.length ? ` Not running any more: ${r.stopped.join(', ')}.` : ''}`);
     if (!nt.ok && r.snapshot) { addLog(r, `nginx -t fails after the run: restoring /etc/nginx. ${nt.out.trim().split('\n').slice(-1)[0]}`); await sh('tar', ['-xzf', r.snapshot, '-C', '/'], { timeout: 60_000 }); if ((await sh('nginx', ['-t'])).ok) await sh('systemctl', ['reload', 'nginx']); r.status = 'rolled-back'; }
     else r.status = r.report?.status === 'failed' ? 'failed' : 'done';
     r.finished = Date.now(); saveRun(r); afterRun(r);
@@ -828,7 +860,7 @@ function recordResolved(prev, sc) {
     writeJ(f('resolved.json'), list.slice(0, 400));
 }
 function afterRun(r) {
-    const txt = `${r.name}: ${r.status === 'done' ? 'fixed' : r.status}${r.report?.summary ? ` — ${String(r.report.summary).slice(0, 160)}` : ''}`;
+    const txt = `${r.name}: ${r.status !== 'done' ? r.status : r.report?.status === 'waiting' ? 'waiting on upstream, nothing changed' : r.report?.status === 'nothing-to-do' ? 'nothing to do' : r.report?.status === 'partial' ? 'partly fixed' : 'fixed'}${r.report?.summary ? ` — ${String(r.report.summary).slice(0, 160)}` : ''}`;
     try { alerts.notify('selfcheck', `Self-check fix · ${txt}`, { key: `sc-${r.id}`, quietMs: 0 }); } catch { /* alerts off */ }
     log('selfcheck', `run ${r.id} (${r.target}) ${r.status}`);
     if (['done', 'rolled-back', 'failed'].includes(r.status)) rescanSoon();
@@ -844,8 +876,8 @@ kit.registerApp('selfcheck', {
         { name: 'selfcheck_log', description: 'Add a line to the run\'s log, which the user reads (what you are doing, what you found).', inputSchema: kit.obj({ line: kit.str('One line') }, ['line']), run: (c, a) => { addLog(c.run, a.line, 'agent'); return 'ok'; } },
         { name: 'selfcheck_waiting', description: 'Mark findings that only an upstream release can fix (e.g. a vulnerable package bundled inside a tool that is already at its latest version). They stop being offered for fixing until that tool publishes a newer version. Do not count them against your status.', inputSchema: kit.obj({ ids: kit.arr('Finding ids (from selfcheck_findings)'), on: kit.str('The package or tool whose next release is needed, e.g. "cline" or "npm"'), ecosystem: kit.str('Its ecosystem: npm, PyPI, RubyGems, Ubuntu … (npm is re-checked automatically)'), version: kit.str('Its latest version now, which does not fix it'), why: kit.str('One line') }, ['ids', 'on', 'version']),
             run: (c, a) => { const ids = (a.ids || []).map(String).filter(id => c.run.findings.some(x => x.id === id)); if (!ids.length) throw httpError(400, 'None of those ids are in this run.'); const w = readJ(f('upstream.json'), {}); for (const id of ids) w[id] = { on: String(a.on).slice(0, 120), ecosystem: String(a.ecosystem || 'npm').slice(0, 40), version: String(a.version).slice(0, 60), why: String(a.why || '').slice(0, 300), at: Date.now(), run: c.run.id }; writeJ(f('upstream.json'), w); c.run.waiting = [...new Set([...(c.run.waiting || []), ...ids])]; addLog(c.run, `Waiting on ${a.on} ${a.version} upstream: ${ids.length} finding${ids.length === 1 ? '' : 's'}.`, 'agent'); return `Marked ${ids.length}; they are not offered again until ${a.on} releases a version after ${a.version}.`; } },
-        { name: 'selfcheck_report', description: 'Finish: the outcome of this run.', inputSchema: kit.obj({ status: kit.str('fixed | partial | failed | nothing-to-do'), summary: kit.str('Two or three sentences'), fixed: kit.arr('What you fixed, e.g. "ws 8.17.0 → 8.17.1 (GHSA-…)"'), remaining: kit.arr('What is left, and why'), tests: kit.str('What you ran to check, and the result'), notes_for_developers: kit.str('PlatOpypus runs: every code change (file, what, why) for the developers') }, ['status', 'summary']),
-            run: (c, a) => { const r = getRun(c.run.id); r.report = { status: ['fixed', 'partial', 'failed', 'nothing-to-do'].includes(a.status) ? a.status : 'partial', summary: String(a.summary || '').slice(0, 4000), fixed: (a.fixed || []).map(x => String(x).slice(0, 800)).slice(0, 80), remaining: (a.remaining || []).map(x => String(x).slice(0, 800)).slice(0, 80), tests: String(a.tests || '').slice(0, 4000), notes_for_developers: String(a.notes_for_developers || '').slice(0, 6000), at: Date.now() }; addLog(r, `Report: ${r.report.status}. ${r.report.summary}`, 'agent'); return 'Recorded. You can stop now.'; } },
+        { name: 'selfcheck_report', description: 'Finish: the outcome of this run.', inputSchema: kit.obj({ status: kit.str('fixed | partial | failed | nothing-to-do | waiting (every finding waits on an upstream release)'), summary: kit.str('Two or three sentences'), fixed: kit.arr('What you fixed, e.g. "ws 8.17.0 → 8.17.1 (GHSA-…)"'), remaining: kit.arr('What is left, and why'), tests: kit.str('What you ran to check, and the result'), notes_for_developers: kit.str('PlatOpypus runs: every code change (file, what, why) for the developers') }, ['status', 'summary']),
+            run: (c, a) => { const r = getRun(c.run.id); const allWaiting = (r.findings || []).length > 0 && (r.findings || []).every(x => (r.waiting || []).includes(x.id)); let st = ['fixed', 'partial', 'failed', 'nothing-to-do', 'waiting'].includes(a.status) ? a.status : 'partial'; if (allWaiting && ['fixed', 'nothing-to-do'].includes(st) && !(a.fixed || []).length) st = 'waiting'; r.report = { status: st, summary: String(a.summary || '').slice(0, 4000), fixed: (a.fixed || []).map(x => String(x).slice(0, 800)).slice(0, 80), remaining: (a.remaining || []).map(x => String(x).slice(0, 800)).slice(0, 80), tests: String(a.tests || '').slice(0, 4000), notes_for_developers: String(a.notes_for_developers || '').slice(0, 6000), at: Date.now() }; addLog(r, `Report: ${r.report.status}. ${r.report.summary}`, 'agent'); return 'Recorded. You can stop now.'; } },
     ],
 });
 export const TOOLS_FOR_AGENT = ['selfcheck_findings', 'selfcheck_log', 'selfcheck_report'];

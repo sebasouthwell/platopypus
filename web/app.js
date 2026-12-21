@@ -3222,7 +3222,7 @@ async function loadVault() {
     const items = await api('/api/vault');
     $('#vault-empty').hidden = items.length > 0;
     const groups = new Map();
-    for (const t of items) { const k = t.scope === 'general' ? 'General · any folder, on request' : `Project · ${t.scope}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+    for (const t of items) { const ps = t.projects?.length ? t.projects : [t.scope]; const k = t.scope === 'general' ? 'General · any folder, on request' : `${ps.length > 1 ? 'Projects' : 'Project'} · ${ps.join(', ')}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
     $('#vault-list').innerHTML = '';
     $('#vault-list').insertAdjacentHTML('afterend', '');
     const host = $('#vault-list').parentElement;
@@ -3241,7 +3241,7 @@ async function loadVault() {
 
 function vaultMenu(t) {
     const { panel, close } = openDialog(`<h2>${esc(t.name)}</h2>
-        <p class="muted">${esc(t.title || t.provider)} · ${esc(t.style)} · ${t.scope === 'general' ? 'any folder' : 'only from ' + esc(t.scope)}${t.oauth?.expiresAt ? `<br>token ${t.oauth.expiresAt > Date.now() ? 'expires in ' + fmtIn(t.oauth.expiresAt) : 'expired (refreshes on use)'}` : ''}${t.notes ? '<br>' + esc(t.notes) : ''}</p>
+        <p class="muted">${esc(t.title || t.provider)} · ${esc(t.style)} · ${t.scope === 'general' ? 'any folder' : 'only from ' + esc((t.projects?.length ? t.projects : [t.scope]).join(', '))}${t.oauth?.expiresAt ? `<br>token ${t.oauth.expiresAt > Date.now() ? 'expires in ' + fmtIn(t.oauth.expiresAt) : 'expired (refreshes on use)'}` : ''}${t.notes ? '<br>' + esc(t.notes) : ''}</p>
         <div class="list" style="margin-bottom:10px">${t.fields.map(f => `<div class="row plain" style="min-height:40px;padding:8px 10px"><div class="main"><div class="title mono" style="font-size:13px">${esc(f.env)}</div><div class="sub">${esc(f.label)} · ${f.secret ? esc(f.hint) : esc(f.hint || '—')}</div></div><button class="pill" data-rv="${esc(f.name)}" style="padding:6px 10px">${icon('copy')}</button></div>`).join('')}</div>
         ${t.scope === 'general' ? `<div class="list" style="margin-bottom:10px"><div class="row"><div class="main"><div class="title">Put into new shells</div><div class="sub" style="white-space:normal">${t.inShells ? 'On: every new shell starts with it in its environment. Uses after that are not logged.' : 'Off: agents fetch it when needed with <span class="mono">vault run</span> or <span class="mono">vault get</span>, and each use is in the audit log.'}</div></div><button class="switch ${t.inShells ? 'on' : ''}" data-inshells role="switch" aria-checked="${!!t.inShells}" aria-label="Put into new shells"><span></span></button></div></div>` : ''}
         <div class="menu">
@@ -3358,12 +3358,26 @@ function mountHelpers(panel, style, pfx) {
     $$('[data-h]', chips).forEach(b => b.onclick = () => list[Number(b.dataset.h)].run());
     pane.addEventListener('click', e => { const hideBtn = e.target.closest('[data-hide]'); if (hideBtn) { pane.hidden = true; pane.innerHTML = ''; } const cp = e.target.closest('[data-cp]'); if (cp) copyText(cp.dataset.cp, 'Copied'); });
 }
-// Project scope: show the inline folder browser under the choice; the input mirrors the chosen folder.
-function mountScopePicker(panel, pfx) {
-    const input = $(`#${pfx}-scope`, panel); if (!input) return;
-    let host = $('[data-scope-pick]', panel);
-    if (!host) { host = document.createElement('div'); host.dataset.scopePick = ''; host.hidden = true; host.style.marginTop = '8px'; input.insertAdjacentElement('afterend', host); }
-    return { show: async () => { host.hidden = false; if (!host.innerHTML) await inlineFolderPicker(host, input.value || state.filesPath || '', p => { input.value = p; }); }, hide: () => { host.hidden = true; } };
+// The projects a credential goes to: a list of folders, each added with the inline folder browser.
+function mountProjectList(panel, pfx, initial = []) {
+    const host = $(`#${pfx}-projects`, panel); if (!host) return null;
+    const list = [...initial]; let picked = '';
+    const draw = () => {
+        host.innerHTML = `<div class="list mini">${list.map((p, i) => `<div class="row plain"><span class="ico brass">${icon('folder')}</span><div class="main"><div class="title mono">${esc(p)}</div></div><button type="button" class="pill ghost" data-rm="${i}" aria-label="Remove ${esc(p)}">${icon('x')}</button></div>`).join('')}
+            <button type="button" class="row" data-add><span class="ico dim">${icon('plus')}</span><div class="main"><div class="title">Add a project</div></div></button></div>
+            <div data-browse hidden style="margin-top:8px"></div>
+            <div class="buttons" data-browse-btns hidden style="margin-top:8px"><button type="button" class="primary" data-take>Add this folder</button><button type="button" data-stop>Cancel</button></div>
+            <p class="sub" style="margin:6px 2px 0">${list.length ? 'Shells and services started in these folders get it.' : 'Add each project folder that should get it.'}</p>`;
+        $$('[data-rm]', host).forEach(b => b.onclick = () => { list.splice(Number(b.dataset.rm), 1); draw(); });
+        $('[data-add]', host).onclick = async () => {
+            $('[data-add]', host).hidden = true; const br = $('[data-browse]', host); br.hidden = false; $('[data-browse-btns]', host).hidden = false;
+            await inlineFolderPicker(br, picked || state.filesPath || '', p => { picked = p; const take = $('[data-take]', host); if (take) { take.disabled = !p || list.includes(p); take.textContent = !p ? 'Pick a folder' : list.includes(p) ? 'Already added' : `Add ${p.split('/').pop()}`; } });
+        };
+        $('[data-take]', host).onclick = () => { if (picked && !list.includes(picked)) list.push(picked); draw(); };
+        $('[data-stop]', host).onclick = () => draw();
+    };
+    draw();
+    return { get: () => [...list], show: () => { host.hidden = false; }, hide: () => { host.hidden = true; } };
 }
 
 function credentialForm(svc, cat, styleKey = null) {
@@ -3382,16 +3396,16 @@ function credentialForm(svc, cat, styleKey = null) {
         <p class="sub" style="margin:0 2px 10px">Save with what you have: missing fields are marked incomplete and can be filled in later from the Vault.</p>
         ${isOAuth ? `<div class="field"><label>Redirect URL to register with ${esc(svc.title)}</label><div class="row plain" style="background:var(--sea-2);border-radius:12px;padding:10px 12px"><div class="main"><div class="title mono" style="font-size:13px;word-break:break-all;white-space:normal">${esc(redirect)}</div></div><button type="button" class="pill" data-copy-redirect>${icon('copy')}</button></div></div>
           ${svc.key === 'custom' || !preset.authUrl ? `<div class="field"><label for="cf-authUrl">Authorization URL</label><input id="cf-authUrl" type="text" class="mono" value="${esc(preset.authUrl || '')}" placeholder="https://provider/oauth/authorize"></div><div class="field"><label for="cf-tokenUrl">Access token URL</label><input id="cf-tokenUrl" type="text" class="mono" value="${esc(preset.tokenUrl || '')}" placeholder="https://provider/oauth/token"></div><div class="field"><label>Client authentication</label><div class="choices" data-cauth><button type="button" data-c="body" class="selected">Body</button><button type="button" data-c="header">Header (basic)</button></div></div><div class="field"><label>PKCE</label><div class="choices" data-pkce><button type="button" data-p="0" class="selected">Off</button><button type="button" data-p="1">On</button></div></div>` : `<p class="sub" style="margin:0 2px">Authorize: <span class="mono">${esc(preset.authUrl)}</span><br>Token: <span class="mono">${esc(preset.tokenUrl)}</span>${preset.pkce ? ' · PKCE' : ''}</p>`}` : ''}
-        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="selected">General</button><button type="button" data-s="project">One project</button></div><input id="cf-scope" type="text" class="mono" value="${esc(state.filesPath || '')}" placeholder="Projects/my-app" style="margin-top:8px" hidden autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="selected">General</button><button type="button" data-s="project">Projects</button></div><div id="cf-projects" style="margin-top:8px" hidden></div></div>
         <div class="field"><label for="cf-notes">Notes (optional)</label><input id="cf-notes" type="text" placeholder="Which account, expiry…"></div>
         <div class="buttons"><button class="primary" data-ok>${isOAuth ? 'Save and connect' : 'Save'}</button><button data-back-cat>Back to services</button><button data-close>Cancel</button></div>`);
     let scopeMode = 'general', cauth = preset.clientAuth || 'body', pkce = !!preset.pkce;
     const envPreview = () => { const p = $('#cf-prefix', panel).value.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); $('[data-envpreview]', panel).textContent = def.fields.map(f => `${p}_${f.env}`).join(', '); };
     envPreview(); $('#cf-prefix', panel).addEventListener('input', envPreview);
     mountHelpers(panel, style, 'cf');
-    const cfPick = mountScopePicker(panel, 'cf');
+    const cfPick = mountProjectList(panel, 'cf');
     $$('[data-style] button', panel).forEach(b => b.onclick = () => { close(); credentialForm(svc, cat, b.dataset.st); });
-    $$('[data-scope] button', panel).forEach(b => b.onclick = () => { scopeMode = b.dataset.s; $$('[data-scope] button', panel).forEach(x => x.classList.toggle('selected', x === b)); $('#cf-scope', panel).hidden = scopeMode === 'general'; if (scopeMode === 'general') cfPick?.hide(); else cfPick?.show(); });
+    $$('[data-scope] button', panel).forEach(b => b.onclick = () => { scopeMode = b.dataset.s; $$('[data-scope] button', panel).forEach(x => x.classList.toggle('selected', x === b)); if (scopeMode === 'general') cfPick?.hide(); else cfPick?.show(); });
     $$('[data-cauth] button', panel).forEach(b => b.onclick = () => { cauth = b.dataset.c; $$('[data-cauth] button', panel).forEach(x => x.classList.toggle('selected', x === b)); });
     $$('[data-pkce] button', panel).forEach(b => b.onclick = () => { pkce = b.dataset.p === '1'; $$('[data-pkce] button', panel).forEach(x => x.classList.toggle('selected', x === b)); });
     $('[data-copy-redirect]', panel)?.addEventListener('click', () => copyText(redirect, 'Redirect URL copied'));
@@ -3399,7 +3413,8 @@ function credentialForm(svc, cat, styleKey = null) {
     $('[data-ok]', panel).onclick = async () => {
         const fields = {};
         for (const f of def.fields) { if (f.derived) continue; const el = $(`#cf-${f.name}`, panel); if (el && el.value !== '') fields[f.name] = el.value; }
-        const body = { provider: svc.key, style, name: $('#cf-name', panel).value, prefix: $('#cf-prefix', panel).value, scope: scopeMode === 'general' ? 'general' : $('#cf-scope', panel).value.trim(), notes: $('#cf-notes', panel).value, fields };
+        const body = { provider: svc.key, style, name: $('#cf-name', panel).value, prefix: $('#cf-prefix', panel).value, ...(scopeMode === 'general' ? { scope: 'general' } : { projects: cfPick.get() }), notes: $('#cf-notes', panel).value, fields };
+        if (scopeMode !== 'general' && !body.projects.length) { toast('Add at least one project, or choose General.', true); return; }
         if (isOAuth) body.oauth = { authUrl: $('#cf-authUrl', panel)?.value || preset.authUrl, tokenUrl: $('#cf-tokenUrl', panel)?.value || preset.tokenUrl, clientAuth: cauth, pkce };
         const btn = $('[data-ok]', panel); btn.disabled = true;
         try {
@@ -3417,16 +3432,18 @@ function vaultEditDialog(t) {
         <div class="field"><label for="ve-name">Name</label><input id="ve-name" type="text" value="${esc(t.name)}"></div>
         ${t.fields.filter(f => !['accessToken', 'refreshToken'].includes(f.name)).map(f => `<div class="field"><label for="ve-${f.name}">${esc(f.label)}${f.missing ? ' <span class="tag" style="color:var(--flare)">missing</span>' : ''} <span class="mono" style="text-transform:none;letter-spacing:0">${esc(f.env)}</span></label><input id="ve-${f.name}" type="${f.secret ? 'password' : 'text'}" class="mono" placeholder="${f.secret ? esc(f.hint) : esc(f.hint || '')}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>`).join('')}
         <div class="chips" data-helpers style="margin:-2px 0 8px"></div><div data-helper-pane class="helper-pane" hidden></div>
-        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="${t.scope === 'general' ? 'selected' : ''}">General</button><button type="button" data-s="project" class="${t.scope !== 'general' ? 'selected' : ''}">One project</button></div><input id="ve-scope" type="text" class="mono" value="${esc(t.scope === 'general' ? (state.filesPath || '') : t.scope)}" style="margin-top:8px" ${t.scope === 'general' ? 'hidden' : ''}></div>
+        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="${t.scope === 'general' ? 'selected' : ''}">General</button><button type="button" data-s="project" class="${t.scope !== 'general' ? 'selected' : ''}">Projects</button></div><div id="ve-projects" style="margin-top:8px" ${t.scope === 'general' ? 'hidden' : ''}></div></div>
         <div class="field"><label for="ve-notes">Notes</label><input id="ve-notes" type="text" value="${esc(t.notes || '')}"></div>
         <div class="buttons"><button class="primary" data-ok>Save</button><button data-close>Cancel</button></div>`);
     let scopeMode = t.scope === 'general' ? 'general' : 'project';
     mountHelpers(panel, t.style, 've');
-    const vePick = mountScopePicker(panel, 've');
-    $$('[data-scope] button', panel).forEach(b => b.onclick = () => { scopeMode = b.dataset.s; $$('[data-scope] button', panel).forEach(x => x.classList.toggle('selected', x === b)); $('#ve-scope', panel).hidden = scopeMode === 'general'; if (scopeMode === 'general') vePick?.hide(); else vePick?.show(); });
+    const vePick = mountProjectList(panel, 've', t.scope === 'general' ? [] : (t.projects?.length ? t.projects : [t.scope]));
+    $$('[data-scope] button', panel).forEach(b => b.onclick = () => { scopeMode = b.dataset.s; $$('[data-scope] button', panel).forEach(x => x.classList.toggle('selected', x === b)); if (scopeMode === 'general') vePick?.hide(); else vePick?.show(); });
     $('[data-ok]', panel).onclick = async () => {
         const fields = {}; for (const f of t.fields) { const el = $(`#ve-${f.name}`, panel); if (el && el.value) fields[f.name] = el.value; }
-        try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { name: $('#ve-name', panel).value, notes: $('#ve-notes', panel).value, scope: scopeMode === 'general' ? 'general' : $('#ve-scope', panel).value.trim(), fields } }); close(); toast('Saved'); loadVault(); }
+        const projects = vePick.get();
+        if (scopeMode !== 'general' && !projects.length) { toast('Add at least one project, or choose General.', true); return; }
+        try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { name: $('#ve-name', panel).value, notes: $('#ve-notes', panel).value, ...(scopeMode === 'general' ? { scope: 'general' } : { projects }), fields } }); close(); toast('Saved'); loadVault(); }
         catch (ex) { toast(ex.message, true); }
     };
 }

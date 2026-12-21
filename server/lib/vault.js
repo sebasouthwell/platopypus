@@ -3,8 +3,9 @@
 // shells as <PREFIX>_<FIELD> environment variables; OAuth2 entries hold client details plus the tokens
 // obtained through PlatOpypus's own redirect endpoint and are refreshed automatically when they expire.
 //
-// Scope: "general" entries reach every shell PlatOpypus starts; a project-scoped entry (relative folder path)
-// only reaches shells started inside that folder. The `vault` CLI reads the same files, so agents can fetch
+// Scope: "general" entries reach every shell PlatOpypus starts; a project-scoped entry lists one or more project
+// folders (relative paths, `projects`) and only reaches shells started in one of them. `scope` stays as "general" or
+// the first project, for older clients. The `vault` CLI reads the same files, so agents can fetch
 // a token without the user pasting it into a prompt. Values are never listed; reveal is explicit and logged.
 
 import fs from 'node:fs';
@@ -55,6 +56,10 @@ function save(db) { const tmp = dataFile + '.tmp'; fs.writeFileSync(tmp, JSON.st
 const ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const RESERVED = new Set(['PATH', 'HOME', 'SHELL', 'USER', 'TERM', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'PORTHOLE_TOKEN', 'NODE_OPTIONS']);
 const toEnv = s => String(s).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, '_$1').slice(0, 64);
+// The project folders an entry reaches ([] for general). Entries saved before 2.36 have only `scope`.
+export const projectsOf = it => it.scope === 'general' ? [] : (Array.isArray(it.projects) && it.projects.length ? it.projects : [it.scope]);
+const appliesTo = (it, rel) => it.scope === 'general' || projectsOf(it).includes(rel);
+const sameReach = (a, b) => (a.scope === 'general' && b.scope === 'general') || projectsOf(a).some(p => projectsOf(b).includes(p));
 const hintOf = v => { const s = String(v || '').trim(); return s.length <= 6 ? '••••' : `••••${s.slice(-4)}`; };
 
 // ---------- normalisation (v1 single-value items → v2 shape) ----------
@@ -88,7 +93,7 @@ function publicView(raw) {
     try { missing = (fieldsFor(it.style) || []).filter(d => !d.derived && !d.optional && !(d.name in (it.fields || {}))); } catch { /* legacy style */ }
     return {
         id: it.id, name: it.name, provider: it.provider, title: it.title || it.name, style: it.style, prefix: it.prefix,
-        scope: it.scope, notes: it.notes || '', inShells: it.scope === 'general' && !!it.inShells, created: it.created, updated: it.updated, lastUsed: it.lastUsed || null,
+        scope: it.scope, projects: projectsOf(it), notes: it.notes || '', inShells: it.scope === 'general' && !!it.inShells, created: it.created, updated: it.updated, lastUsed: it.lastUsed || null,
         fields: [
             ...fieldNames.map(f => ({ name: f, env: envNameFor(it, f), label: it.labels?.[f] || f, secret: (it.secretFields || []).includes(f), hint: (it.secretFields || []).includes(f) ? hintOf(safeDecrypt(it.fields[f])) : safeDecrypt(it.fields[f]) })),
             ...missing.map(d => ({ name: d.name, env: envNameFor(it, d.name), label: d.label, secret: !!d.secret, hint: '', missing: true })),
@@ -117,6 +122,22 @@ function validateScope(scope) {
     }
     return s;
 }
+const MAX_PROJECTS = 20;
+// body.projects (a list) or body.scope ("general", one folder, or a list) → { scope, projects }.
+function resolveScope(body) {
+    const list = Array.isArray(body.projects) ? body.projects : Array.isArray(body.scope) ? body.scope : null;
+    if (!list) { const s = validateScope(body.scope); return { scope: s, projects: s === 'general' ? [] : [s] }; }
+    const ps = [...new Set(list.map(validateScope).filter(s => s !== 'general'))];
+    if (!ps.length) { if (body.scope === 'general' || list.includes('general')) return { scope: 'general', projects: [] }; throw httpError(400, 'Pick at least one project folder, or choose General.'); }
+    if (ps.length > MAX_PROJECTS) throw httpError(400, `At most ${MAX_PROJECTS} projects per credential.`);
+    return { scope: ps[0], projects: ps };
+}
+function clash(db, item) {
+    for (const existing of db.items.map(normalise)) {
+        if (existing.id === item.id || !sameReach(existing, item)) continue;
+        for (const f of Object.keys(item.fields)) if (Object.keys(existing.fields).some(ef => envNameFor(existing, ef) === envNameFor(item, f))) throw httpError(409, `${envNameFor(item, f)} already exists in ${existing.scope === 'general' ? 'the general scope' : `a project this would reach (${projectsOf(existing).find(p => projectsOf(item).includes(p))})`}.`);
+    }
+}
 
 // body: { provider, style, name, prefix, scope, notes, fields: { fieldName: value }, oauth?: { authUrl, tokenUrl, scopes, clientAuth, pkce }, envMap? (custom) }
 export function create(body) {
@@ -131,7 +152,7 @@ export function create(body) {
     const name = String(body.name || svc.title).trim().slice(0, 80);
     const prefix = toEnv(body.prefix || svc.env);
     if (!ENV_RE.test(prefix) || RESERVED.has(prefix)) throw httpError(400, 'Environment prefix: UPPER_SNAKE_CASE.');
-    const scope = validateScope(body.scope);
+    const { scope, projects } = resolveScope(body);
     const fields = {}, secretFields = [], labels = {};
     for (const d of defs) {
         const v = body.fields?.[d.name];
@@ -167,14 +188,11 @@ export function create(body) {
         fields.scopes = encrypt(oauth.scopes); labels.scopes = 'Scopes';
     }
     const db = load();
-    const item = { id: crypto.randomBytes(8).toString('hex'), provider: svc.key, title: svc.title, style, name, prefix, scope, inShells: scope === 'general' && !!body.inShells, notes: String(body.notes || '').slice(0, 500), fields, secretFields, labels, envMap, oauth, created: Date.now(), updated: Date.now() };
-    // Avoid two entries exporting the same variable into the same scope.
-    for (const existing of db.items.map(normalise)) {
-        if (existing.scope !== scope) continue;
-        for (const f of Object.keys(fields)) if (Object.keys(existing.fields).some(ef => envNameFor(existing, ef) === envNameFor(item, f))) throw httpError(409, `${envNameFor(item, f)} already exists in that scope.`);
-    }
+    const item = { id: crypto.randomBytes(8).toString('hex'), provider: svc.key, title: svc.title, style, name, prefix, scope, projects, inShells: scope === 'general' && !!body.inShells, notes: String(body.notes || '').slice(0, 500), fields, secretFields, labels, envMap, oauth, created: Date.now(), updated: Date.now() };
+    // Avoid two entries exporting the same variable into the same shell.
+    clash(db, item);
     db.items.push(item); save(db);
-    log('vault', `added ${svc.key}/${style} "${name}" (${prefix}_*, scope ${scope})`);
+    log('vault', `added ${svc.key}/${style} "${name}" (${prefix}_*, ${scope === 'general' ? 'general' : `project${projects.length > 1 ? 's' : ''} ${projects.join(', ')}`})`);
     return publicView(item);
 }
 
@@ -186,10 +204,10 @@ function createLegacy(body) {
     if (!ENV_RE.test(envName) || RESERVED.has(envName)) throw httpError(400, 'Environment name: UPPER_SNAKE_CASE, letters, digits and underscores.');
     const value = String(body.value ?? '');
     if (!value.trim()) throw httpError(400, 'Paste the token value.');
-    const scope = validateScope(body.scope);
+    const { scope, projects } = resolveScope(body);
     const db = load();
-    if (db.items.map(normalise).some(i => i.scope === scope && Object.keys(i.fields).some(f => envNameFor(i, f) === envName))) throw httpError(409, `${envName} already exists in that scope.`);
-    const item = { id: crypto.randomBytes(8).toString('hex'), provider, title: name, style: 'custom', name, prefix: null, scope, notes: String(body.notes || '').slice(0, 500), fields: { value: encrypt(value) }, secretFields: ['value'], labels: { value: name }, envMap: { value: envName }, oauth: null, created: Date.now(), updated: Date.now(), kind: body.kind || 'api_key' };
+    if (db.items.map(normalise).some(i => sameReach(i, { scope, projects }) && Object.keys(i.fields).some(f => envNameFor(i, f) === envName))) throw httpError(409, `${envName} already exists in that scope.`);
+    const item = { id: crypto.randomBytes(8).toString('hex'), provider, title: name, style: 'custom', name, prefix: null, scope, projects, notes: String(body.notes || '').slice(0, 500), fields: { value: encrypt(value) }, secretFields: ['value'], labels: { value: name }, envMap: { value: envName }, oauth: null, created: Date.now(), updated: Date.now(), kind: body.kind || 'api_key' };
     db.items.push(item); save(db);
     log('vault', `added ${provider}/${envName} (legacy form, scope ${scope})`);
     return publicView(item);
@@ -202,7 +220,7 @@ export function update(id, body) {
     const it = normalise(db.items[idx]);
     if (body.name) it.name = String(body.name).trim().slice(0, 80);
     if (body.notes !== undefined) it.notes = String(body.notes).slice(0, 500);
-    if (body.scope !== undefined) it.scope = validateScope(body.scope);
+    if (body.scope !== undefined || body.projects !== undefined) { const r = resolveScope(body); it.scope = r.scope; it.projects = r.projects; clash(db, it); }
     if (body.inShells !== undefined) it.inShells = !!body.inShells && it.scope === 'general';
     if (body.prefix && it.prefix) { const p = toEnv(body.prefix); if (!ENV_RE.test(p) || RESERVED.has(p)) throw httpError(400, 'Bad prefix.'); it.prefix = p; }
     if (body.envName && it.envMap?.value) { if (!ENV_RE.test(body.envName) || RESERVED.has(body.envName)) throw httpError(400, 'Bad environment name.'); it.envMap.value = body.envName; }
@@ -244,7 +262,7 @@ export async function reveal(id, who = '', field = null) {
     const out = {};
     for (const f of Object.keys(it.fields)) if (!field || field === f) out[envNameFor(it, f)] = decrypt(it.fields[f]);
     log('vault', `REVEALED ${it.provider} "${it.name}"${field ? ` (${field})` : ''} to ${who}`);
-    record('credential', 'vault-revealed', { actor: 'phone', via: who, what: it.name, names: Object.keys(out), project: it.scope && it.scope !== 'general' ? it.scope : null });
+    record('credential', 'vault-revealed', { actor: 'phone', via: who, what: it.name, names: Object.keys(out), project: projectsOf(it).join(', ') || null });
     const first = Object.keys(out)[0];
     return { id: it.id, values: out, envName: first, value: first ? out[first] : undefined };
 }
@@ -257,11 +275,11 @@ export function valuesOf(id) {
     const it = normalise(raw);
     const fields = {};
     for (const f of Object.keys(it.fields || {})) fields[f] = safeDecrypt(it.fields[f]);
-    return { id: it.id, name: it.name, provider: it.provider, style: it.style, scope: it.scope, fields };
+    return { id: it.id, name: it.name, provider: it.provider, style: it.style, scope: it.scope, projects: projectsOf(it), fields };
 }
 
-// Environment variables for a shell starting in `cwd` (absolute): general + matching project scope.
-// project: 'exact' → general + the project whose folder is exactly `cwd` (vault get, live services);
+// Environment variables for a shell starting in `cwd` (absolute): general + entries that list this project.
+// project: 'exact' → general + entries listing the project whose folder is exactly `cwd` (vault get, live services);
 //          'none'  → general only.
 // shells: only the general items marked "put into new shells" (1.21.0). Everything else is fetched per use with
 // `vault get` / `vault run`, so each use is in the audit log; a value sitting in a shell's environment is not.
@@ -273,7 +291,7 @@ export async function envFor(cwd, { project = 'exact', shells = false } = {}) {
     let dirty = false;
     for (const raw of db.items) {
         const it = normalise(raw);
-        const applies = it.scope === 'general' || (project === 'exact' && rel === it.scope);
+        const applies = it.scope === 'general' || (project === 'exact' && appliesTo(it, rel));
         if (!applies || (shells && !(it.scope === 'general' && it.inShells))) continue;
         try { if (await refreshIfNeeded(it, db, false)) dirty = true; } catch (e) { log('vault', `refresh failed for ${it.provider} "${it.name}": ${e.message}`); }
         for (const f of Object.keys(it.fields)) { try { env[envNameFor(it, f)] = decrypt(it.fields[f]); } catch { /* corrupt entry */ } }
@@ -287,7 +305,7 @@ export function envForSync(cwd, { project = 'exact' } = {}) {
     const env = {};
     for (const raw of load().items) {
         const it = normalise(raw);
-        if (!(it.scope === 'general' || (project === 'exact' && rel === it.scope))) continue;
+        if (!(it.scope === 'general' || (project === 'exact' && appliesTo(it, rel)))) continue;
         for (const f of Object.keys(it.fields)) { try { env[envNameFor(it, f)] = decrypt(it.fields[f]); } catch { /* skip */ } }
     }
     return env;
