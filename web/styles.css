@@ -1979,7 +1979,7 @@ body.cx { min-height: 100%; }
 .fin-pacts .icon-btn { flex: none; }
 
 /* Finance Today (2.44) */
-.fin-day { color: var(--mist); font-size: 13.5px; margin: 0 2px 10px; }
+.fin-dayline { color: var(--mist); font-size: 13.5px; margin: 0 2px 10px; }
 .fin-over { display: flex; gap: 10px; align-items: flex-start; padding: 12px 13px; border-radius: 14px; margin-bottom: 12px; background: rgba(244,106,92,.10); border: 1px solid rgba(244,106,92,.4); font-size: 14px; line-height: 1.4; }
 .fin-over .i { width: 18px; height: 18px; color: var(--flare); flex: none; margin-top: 2px; }
 .fin-whatif { display: flex; gap: 8px; align-items: center; padding: 5px 5px 5px 14px; border-radius: 16px; background: var(--hull); border: 1px solid rgba(240,184,64,.6); margin-bottom: 8px; }
@@ -2110,3 +2110,83 @@ body.cx { min-height: 100%; }
 .fin-iconpick button { height: 40px; border-radius: 10px; border: 1px solid var(--rail); background: var(--sea); display: grid; place-items: center; color: var(--mist); }
 .fin-iconpick button.on { border-color: var(--brass); color: var(--brass); background: rgba(240,184,64,.1); }
 .fin-sortbtns { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+/* Finance Bills page (2.44.2) */
+.fin-views { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--hull-2); margin: 0 0 12px; }
+.fin-views button { flex: 1; font: inherit; font-size: 14px; font-weight: 500; padding: 7px 0; border-radius: 9px; border: 0; background: none; color: var(--mist); text-align: center; cursor: pointer; }
+.fin-views button.on { background: var(--foam); color: #0B1424; font-weight: 650; }
+.fin-months { display: flex; gap: 8px; align-items: flex-end; height: 96px; margin-top: 14px; }
+.fin-months div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; color: var(--dim); }
+.fin-months i { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: rgba(51,140,237,.45); }
+.fin-months .now i { background: #338ced; }
+.fin-months b { color: var(--foam); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-billlist { padding: 4px 14px 8px; }
+.fin-wk { font-size: 12px; font-weight: 650; color: var(--dim); margin: 12px 0 4px; letter-spacing: .02em; }
+.fin-wk:first-child { margin-top: 6px; }
+.fin-billrow { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; padding: 9px 0; border: 0; border-top: 1px solid var(--rail); background: none; color: inherit; font: inherit; cursor: pointer; }
+.fin-wk + .fin-billrow, .fin-billlist > .fin-billrow:first-child { border-top: 0; }
+.fin-billrow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fin-billrow .n { font-weight: 550; overflow: hidden; text-overflow: ellipsis; }
+.fin-billrow .a { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-billrow .a small { display: block; font-size: 11px; font-weight: 500; }
+.fin-billrow.paid { opacity: .6; }
+.fin-blogo { position: relative; width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--hull-2); display: grid; place-items: center; color: var(--mist); overflow: hidden; }
+.fin-blogo .i { width: 17px; height: 17px; }
+.fin-blogo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 5px; box-sizing: border-box; background: #fff; }
+.fin-paid summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--mist); }
+.fin-paid[open] summary { margin-bottom: 6px; }
+.fin-billfoot { text-align: center; margin: 4px 0 14px; }
+.fin-ybar { display: block; height: 6px; border-radius: 3px; background: var(--hull-2); overflow: hidden; margin-top: 4px; }
+.fin-ybar i { display: block; height: 100%; background: #338ced; border-radius: 3px; }
+.fin-mhead { display: flex; align-items: center; justify-content: space-between; text-align: center; gap: 8px; margin-bottom: 10px; }
+.fin-mhead .icon-btn { background: var(--hull-2); border-radius: 10px; }
+.fin-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.fin-cal .wd { text-align: center; font-size: 11px; color: var(--dim); padding-bottom: 2px; }
+.fin-cal .cd { aspect-ratio: 1 / 1.1; border-radius: 9px; background: var(--sea); border: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 4px 0 0; gap: 1px; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.fin-cal .cd.off { background: transparent; cursor: default; }
+.fin-cal .cd .dn { font-size: 12px; color: var(--mist); }
+.fin-cal .cd .amt { font-size: 10px; font-weight: 650; color: var(--foam); font-variant-numeric: tabular-nums; }
+.fin-cal .cd.has { background: rgba(51,140,237,.18); }
+.fin-cal .cd.big { background: rgba(51,140,237,.42); }
+.fin-cal .cd.up .amt { color: var(--flare); }
+.fin-cal .cd.pay { background: rgba(63,211,154,.16); box-shadow: inset 0 0 0 1px rgba(63,211,154,.55); }
+.fin-cal .cd .amt.in { color: var(--kelp); }
+.fin-cal .cd.today .dn { color: var(--brass); font-weight: 700; }
+.fin-cal .cd.sel { box-shadow: inset 0 0 0 2px var(--brass); }
+.fin-callegend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--mist); margin-top: 10px; }
+.fin-callegend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: rgba(51,140,237,.18); margin-right: 5px; vertical-align: -1px; }
+.fin-callegend .lg.big { background: rgba(51,140,237,.42); } .fin-callegend .lg.pay { background: rgba(63,211,154,.16); box-shadow: inset 0 0 0 1px rgba(63,211,154,.55); }
+.fin-balline { display: block; margin: 8px 0 4px; }
+.fin-balline polyline { fill: none; stroke: #338ced; stroke-width: 2; }
+.fin-balline .zero { stroke: rgba(244,106,92,.5); stroke-dasharray: 4 4; }
+.fin-balline circle { fill: var(--flare); }
+.fin-balline text { fill: var(--flare); font-size: 10px; }
+.fin-billback { margin: -4px 0 8px -4px; }
+.fin-bhead { display: flex; gap: 12px; align-items: center; margin: 0 0 12px; }
+.fin-bhead .fin-blogo { width: 52px; height: 52px; border-radius: 14px; }
+.fin-bhead .fin-blogo .i { width: 24px; height: 24px; }
+.fin-bhead h2 { margin: 0; font-size: 22px; }
+.fin-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.fin-facts > div { background: var(--hull); border: 1px solid var(--rail); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.fin-facts .k { font-size: 11.5px; color: var(--dim); } .fin-facts .v { font-weight: 600; font-size: 14px; }
+.fin-bhist { display: flex; gap: 5px; align-items: flex-end; height: 84px; margin: 12px 0 6px; }
+.fin-bhist button { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; background: none; border: 0; padding: 0; height: 100%; cursor: pointer; font: inherit; }
+.fin-bhist i { display: block; border-radius: 3px 3px 1px 1px; background: rgba(240,184,64,.42); }
+.fin-bhist i.rise { background: var(--brass); }
+.fin-bhist span { font-size: 10px; color: var(--dim); text-align: center; }
+.fin-acts2 { display: grid; gap: 8px; margin-bottom: 16px; }
+.fin-act { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rail); background: var(--hull); color: var(--foam); font: inherit; font-size: 14.5px; font-weight: 550; cursor: pointer; }
+.fin-act > span { display: flex; flex-direction: column; gap: 2px; }
+.fin-act .muted { font-weight: 400; }
+.fin-act .i { width: 16px; height: 16px; color: var(--dim); flex: none; }
+.fin-act.danger { color: var(--flare); }
+.tag.flare { background: rgba(244,106,92,.14); color: var(--flare); }
+.fin-tx .ico.has-logo img.light, .fin-blogo img.light { background: #26344d; }
+.fin-bhero .fin-big { font-size: 38px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; margin: 2px 0; } .fin-bhero .fin-big small { font-size: 15px; color: var(--mist); font-weight: 500; letter-spacing: 0; }
+.fin-dayt { display: inline-flex; align-items: center; gap: 6px; }
+.fin-dayask { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 8px; color: var(--brass); opacity: .8; }
+.fin-dayask .i { width: 15px; height: 15px; }
+.fin-dayask:hover, .fin-dayask:focus-visible { opacity: 1; background: rgba(240,184,64,.12); }
+.fin-mic.on { color: var(--flare); background: rgba(244,106,92,.14); border-radius: 12px; }
+.fin-mic.on .i { animation: finPulse 1.2s ease-in-out infinite; }
+@keyframes finPulse { 50% { transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .fin-mic.on .i { animation: none; } }

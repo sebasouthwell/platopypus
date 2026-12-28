@@ -760,6 +760,99 @@ export function billsView(day = today()) {
     return { due: Bills.due(day, to).map(b => ({ ...b, accountName: names.get(b.account) || null })), bills: Bills.list().map(b => ({ id: b.id, name: b.name, merchant: b.merchant, cadence: b.cadence, day: b.day, skip: b.skip_months ? JSON.parse(b.skip_months) : [], min: b.amount_min, max: b.amount_max, last: b.last, next: b.next, hidden: !!b.hidden, source: b.source, account: names.get(b.account) || null })), shortfalls: shortfalls(day), period: per };
 }
 export const updateBill = (bid, b) => Bills.update(bid, b);
+// ---------- Bills as a page: upcoming, a month, a year, and one bill ----------
+const CAD_YEAR = { monthly: 12, weekly: 52, fortnightly: 26, quarterly: 4, yearly: 1 };
+const billCat = merchant => S.get('SELECT category FROM tx WHERE merchant = ? AND category IS NOT NULL ORDER BY booked DESC LIMIT 1', merchant)?.category || null;
+// The amount to expect: the new price after a change, the middle of the range for one that varies, else the top.
+function billNow(b) {
+    const recent = S.all('SELECT -amount_home a, booked FROM tx WHERE merchant = ? AND amount < 0 ORDER BY booked DESC LIMIT 6', b.merchant);
+    const changed = !b.dates && recent.length >= 3 && Math.abs(recent[0].a - recent[1].a) <= 1 && Math.abs(recent[1].a - recent[2].a) > 50;
+    const varies = b.amount_max - b.amount_min > Math.max(100, b.amount_max * 0.1);
+    const amount = changed ? recent[0].a : varies && recent.length ? Math.round(recent.reduce((s, r) => s + r.a, 0) / recent.length) : b.amount_max;
+    return { amount, varies: varies && !changed, change: changed ? { from: recent[2].a, to: recent[0].a, since: recent[1].booked } : null };
+}
+// A year of it: the dates from a notice in the next 12 months, else the expected amount times its yearly count.
+function billYear(b, now) {
+    if (b.dates) { const to = addDays(today(), 365); return JSON.parse(b.dates).filter(x => x.date >= today() && x.date <= to).reduce((s, x) => s + x.amount, 0) || JSON.parse(b.dates).reduce((s, x) => s + x.amount, 0); }
+    const n = CAD_YEAR[b.cadence] || 12; const skip = b.skip_months ? JSON.parse(b.skip_months).length : 0;
+    return now.amount * Math.max(1, n - (b.cadence === 'monthly' ? skip : 0));
+}
+const yearHow = (b, now) => b.dates ? `${JSON.parse(b.dates).length} × ${money0(JSON.parse(b.dates)[0]?.amount || 0)}` : now.varies ? `about ${money0(now.amount)} on average` : b.cadence === 'monthly' ? `${money0(now.amount)} a month` : b.cadence === 'weekly' ? `${money0(now.amount)} a week` : b.cadence === 'yearly' ? 'once a year' : `${money0(now.amount)} ${b.cadence}`;
+function billRow(b, names) {
+    const now = billNow(b); const cat = billCat(b.merchant);
+    return { id: b.id, name: b.name, merchant: b.merchant, cadence: b.cadence, day: b.day, account: b.account, accountName: names.get(b.account) || null, amount: now.amount, varies: now.varies, min: b.amount_min, max: b.amount_max, change: now.change, yearly: billYear(b, now), yearHow: yearHow(b, now), category: cat, logo: settings().logos === false ? null : Logos.domainFor(b.merchant), source: b.source, notice: !!b.dates, hidden: b.hidden, alert: !!(settings().billAlerts || {})[b.id] };
+}
+export function billsPage(day = today()) {
+    const s = settings(); const per = Pay.period(s.payday, day);
+    const names = new Map(S.all('SELECT id, name FROM accounts').map(a => [a.id, a.name]));
+    const rows = new Map(S.all('SELECT * FROM bills').map(b => [b.id, b]));
+    const info = new Map([...rows.values()].map(b => [b.id, billRow(b, names)]));
+    // Months start with this one, or next month when nothing is left to pay this month.
+    const thisFirst = `${day.slice(0, 7)}-01`; const restOfMonth = Bills.due(day, addDays(addMonths(thisFirst, 1), -1)).filter(x => !x.paid).length;
+    const first = restOfMonth ? thisFirst : addMonths(thisFirst, 1); const end6 = addDays(addMonths(first, 6), -1);
+    const due = Bills.due(day, end6).map(x => ({ ...x, ...(info.get(x.id) ? { logo: info.get(x.id).logo, category: info.get(x.id).category, change: info.get(x.id).change, notice: info.get(x.id).notice } : {}), accountName: names.get(x.account) || null, amount: x.amount }));
+    // Each of the next six months: its total, and why a month is lower (bills that skip it).
+    const months = []; for (let i = 0; i < 6; i++) { const m0 = addMonths(first, i); const m1 = addDays(addMonths(first, i + 1), -1); const inM = Bills.due(m0 < day ? m0 : m0, m1); months.push({ month: m0.slice(0, 7), total: inM.reduce((a, x) => a + x.amount, 0), count: inM.length, ids: new Set(inM.map(x => x.id)) }); }
+    const top = Math.max(...months.map(m => m.total)); const full = months.find(m => m.total === top);
+    for (const m of months) { const missing = full ? [...full.ids].filter(id => !m.ids.has(id)).map(id => rows.get(id)?.name).filter(Boolean) : []; m.note = m.total < top * 0.97 && missing.length ? `no ${missing.slice(0, 2).join(' or ')}` : null; }
+    for (const m of months) delete m.ids;
+    const before = due.filter(x => !x.paid && x.date < (per.next || per.end)).reduce((a, x) => a + x.amount, 0);
+    const paid = Bills.due(per.start, day).filter(x => x.paid).map(x => ({ ...x, logo: info.get(x.id)?.logo || null, accountName: names.get(x.account) || null }));
+    const all = [...info.values()].filter(b => !b.hidden);
+    return {
+        day, payday: per.next, periodStart: per.start, before, thisMonth: months[0], months, next60: due.filter(x => !x.paid && x.date <= addDays(day, 60)).reduce((a, x) => a + x.amount, 0),
+        upcoming: due.filter(x => !x.paid && x.date <= addDays(day, 60)), paid, shortfalls: (() => { try { return shortfalls(day); } catch { return []; } })(),
+        year: { total: all.reduce((a, b) => a + b.yearly, 0), noRent: all.filter(b => b.category !== 'housing').reduce((a, b) => a + b.yearly, 0), subs: all.filter(b => b.category === 'subscriptions').reduce((a, b) => a + b.yearly, 0), bills: all.sort((a, b) => b.yearly - a.yearly) },
+        ended: [...info.values()].filter(b => b.hidden === 2), hidden: [...info.values()].filter(b => b.hidden === 1).length,
+    };
+}
+// A calendar month: each day's bills, paydays, and how the account that pays most of them runs (bills and pay only).
+export function billsMonth(ym, day = today()) {
+    const m = /^\d{4}-\d{2}$/.test(String(ym || '')) ? ym : day.slice(0, 7); const first = `${m}-01`; const last = addDays(addMonths(first, 1), -1);
+    const s = settings(); const names = new Map(S.all('SELECT id, name FROM accounts').map(a => [a.id, a.name]));
+    const due = Bills.due(first, last);
+    const days = {}; for (const x of due) (days[x.date] ||= []).push({ id: x.id, name: x.name, amount: x.amount, paid: x.paid, change: !!x.latest, logo: settings().logos === false ? null : Logos.domainFor(x.merchant) });
+    const paydays = []; let p = Pay.period(s.payday, first); for (let i = 0; i < 3 && p.next && p.next <= last; i++) { if (p.next >= first) paydays.push(p.next); p = Pay.period(s.payday, p.next); }
+    const o = overview(day); const income = o.income || 0;
+    // The account most bills come from, from today (or the 1st) to the month's end.
+    const counts = new Map(); for (const x of due) if (x.account) counts.set(x.account, (counts.get(x.account) || 0) + 1);
+    const acc = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]; const a = acc ? S.get('SELECT * FROM accounts WHERE id = ?', acc) : null;
+    let balance = null;
+    if (a && a.balance !== null && a.balance !== undefined && last >= day) {
+        const payAcc = S.get("SELECT account FROM tx WHERE kind = 'income' ORDER BY booked DESC LIMIT 1")?.account;
+        const from = first > day ? day : day; const pts = []; let v = a.balance; let low = null;
+        const between = Bills.due(addDays(from, 1), last).filter(x => x.account === acc && !x.paid);
+        for (let d = from; d <= last; d = addDays(d, 1)) {
+            if (d > from) for (const x of between.filter(y => y.date === d)) v -= x.amount;
+            if (paydays.includes(d) && payAcc === acc && d > from) v += income;
+            if (d >= first) { pts.push({ date: d, value: v }); if (!low || v < low.value) low = { date: d, value: v }; }
+        }
+        balance = { account: a.name, points: pts, lowest: low };
+    }
+    return { month: m, total: due.reduce((t, x) => t + x.amount, 0), count: due.length, days, paydays, income, balance, today: day };
+}
+// One bill: what to expect, a year of it, its last 12 months of payments, its lines, and what email said.
+export function billDetail(bid) {
+    const b = S.get('SELECT * FROM bills WHERE id = ?', String(bid || '')); if (!b) throw httpError(404, 'No such bill.');
+    const names = new Map(S.all('SELECT id, name FROM accounts').map(a => [a.id, a.name]));
+    const row = billRow(b, names); const nx = Bills.due(today(), addDays(today(), 400)).find(x => x.id === b.id && !x.paid) || null;
+    const lines = S.all('SELECT id, booked, amount_home, raw FROM tx WHERE merchant = ? AND amount < 0 ORDER BY booked DESC LIMIT 36', b.merchant);
+    const months = []; for (let i = 11; i >= 0; i--) { const m = addMonths(`${today().slice(0, 7)}-01`, -i).slice(0, 7); months.push({ month: m, amount: lines.filter(l => l.booked.startsWith(m)).reduce((s, l) => s - l.amount_home, 0) }); }
+    return { ...row, next: nx ? { date: nx.date, amount: nx.amount } : null, months, payments: lines.slice(0, 12).map(l => ({ id: l.id, date: l.booked, amount: -l.amount_home })), count: lines.length, notice: b.dates ? JSON.parse(b.dates) : null, ended: b.hidden === 2 };
+}
+export function setBillAlert(bid, on) {
+    if (!S.get('SELECT 1 FROM bills WHERE id = ?', String(bid || ''))) throw httpError(404, 'No such bill.');
+    const s = readJson(F('.platopypus', 'finance.json'), {}) || {}; s.billAlerts = { ...(s.billAlerts || {}) }; if (on) s.billAlerts[bid] = true; else delete s.billAlerts[bid];
+    writeJson(F('.platopypus', 'finance.json'), s); return { id: bid, alert: !!on };
+}
+// Bills with an alert: a message two days before (from 09:00), once per payment.
+function billReminders() {
+    const on = settings().billAlerts || {}; if (!Object.keys(on).length) return;
+    const now = londonNow(); if (now.hour < 9) return; const d = addDays(now.date, 2);
+    for (const x of Bills.due(d, d)) if (on[x.id] && !x.paid && sentOnce(`billrem:${x.id}:${x.date}`)) notify(`Finance: ${x.name} (${money0(x.amount)}) goes out on ${x.date}.`, `billrem:${x.id}:${x.date}`);
+}
+const addMonths = (d, n) => { const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + n); return t.toISOString().slice(0, 10); };
+
 export function refreshBills() { return { found: Bills.refresh(k => C.merchantName(k)) }; }
 // Twice a day: catch up Starling (anything a webhook missed), bills, limits and shortfalls. Light: a few calls.
 let tickT = null;
@@ -775,7 +868,7 @@ export function startTicker() {
             if (src.monzo?.tokens && src.monzo.status === 'ok' && (!src.monzo.lastSync || Date.now() - src.monzo.lastSync > 6 * 3600_000)) await refreshMonzo().catch(() => {});
             flushHeld();
             if (Date.now() - lastFull > 6 * 3600_000) { lastFull = Date.now(); if (src.t212 || src.kraken || src.coinbase) await refreshInvest().catch(() => {}); else Inv.snapshot(); await afterNewLines(); if (settings().alerts?.shortfalls ?? true) shortfalls(today(), { warn: true }); }
-            checkLimits(); maybeDaily();
+            checkLimits(); maybeDaily(); try { billReminders(); } catch { /* best effort */ }
         } catch { /* next time */ }
     };
     setTimeout(tick, 90_000); tickT = setInterval(tick, 3600_000); tickT.unref?.();
@@ -937,6 +1030,17 @@ export async function startLookup(by = 'phone') {
 }
 // After sorting, anything still unplaced is looked up on the web (at most once a day).
 export function lookupAfterSort() { const d = new Date().toISOString().slice(0, 10); if (lookupDay === d || !unknownMerchants().length) return; lookupDay = d; startLookup('box').catch(() => {}); }
+// Label a line: a short description, items, category, tags (added to its own) and the reason in the person's words.
+export function labelLine(tid, a = {}, by = 'agent') {
+    const t = S.get('SELECT id FROM tx WHERE id = ?', String(tid || '')); if (!t) throw httpError(404, 'No such line.');
+    const items = (Array.isArray(a.items) ? a.items : []).map(x => clip(x, 80)).filter(Boolean).slice(0, 20);
+    if (a.description) S.run('UPDATE tx SET label = ? WHERE id = ?', clip(a.description, 80), t.id);
+    if (items.length) S.run('UPDATE tx SET items = ? WHERE id = ?', JSON.stringify(items), t.id);
+    if (a.reason) S.run('UPDATE tx SET note = ? WHERE id = ?', clip(a.reason, 300), t.id);
+    if (a.category) setCategory(t.id, { category: a.category }, by);
+    if (Array.isArray(a.tags) && a.tags.length) setTags(t.id, [...S.all('SELECT tag FROM tx_tags WHERE tx = ?', t.id).map(r => r.tag), ...a.tags], by);
+    changedHook?.(); return txView(S.get('SELECT * FROM tx WHERE id = ?', t.id));
+}
 // A job's own agent reports only on that job (a person's own shell in /Finance may report on any).
 function ownJob(c, job) { if (!['categorise', 'email', 'prices', 'chat', 'describe', 'lookup'].includes(job)) throw httpError(400, 'job: categorise, email, prices, describe, lookup or chat.'); if (c?.job && c.job !== job) throw httpError(403, `This agent's job is ${c.job}.`); }
 const money0 = m => `£${Math.round(m / 100).toLocaleString('en-GB')}`;
@@ -972,7 +1076,7 @@ export async function chatSend(text, by = 'phone') {
     const prior = Agent.history(12);
     Agent.say('me', t);
     try {
-        await Agent.start('chat', `${HEAD}\n\nJob: chat (job id "chat"). The person wrote:\n"""${t}"""\n\nEarlier in the chat:\n${prior || '(nothing yet)'}\n\nWork out the answer from their own figures (summary, search, patterns, plans, bills, limits). Then call chat_reply once: a short, plain answer in pounds (the tools give pence). If they mention something they plan to do (an evening out, a trip, a purchase, saving for something), size it from their own patterns (their usual night out, their per-day spend on trips) and offer a plan card in chat_reply (plan: kind "budget" with start and end dates, "goal" with amount, monthly and end date, or "paylater"). Say what is left until payday after it. Never say a plan is set: they confirm the card. If they ask what to buy, sell or invest in, explain options and trade-offs with their figures but do not recommend a product.`, { by });
+        await Agent.start('chat', `${HEAD}\n\nJob: chat (job id "chat"). The person wrote:\n"""${t}"""\n\nEarlier in the chat:\n${prior || '(nothing yet)'}\n\nWork out the answer from their own figures (summary, search, patterns, plans, bills, limits). Then call chat_reply once: a short, plain answer in pounds (the tools give pence). If they mention something they plan to do (an evening out, a trip, a purchase, saving for something), size it from their own patterns (their usual night out, their per-day spend on trips) and offer a plan card in chat_reply (plan: kind "budget" with start and end dates, "goal" with amount, monthly and end date, or "paylater"). Say what is left until payday after it. Never say a plan is set: they confirm the card. If they ask what to buy, sell or invest in, explain options and trade-offs with their figures but do not recommend a product.\n\nLabelling: when they tell you about a day or some lines ("Friday was Sam's birthday", "the Uber was home"), use day_lines for that day and label_line for each line they described: a short description, items if they named any, the right category, tags (e.g. birthday, a person's first name only if they used it, a trip) and their reason. Before labelling, search for similar lines they labelled before and follow the same style and tags. Record only what they told you; if a line is unclear, ask about it in chat_reply (one short question at a time, offering the likely answers). When they ask you to help them label, pick one day with unexplained spending (to_check, or a big night out) and ask about it. In chat_reply, say what you labelled.`, { by });
     } catch (e) { Agent.say('system', e.message); throw e; }
     return Agent.chat();
 }
@@ -1373,7 +1477,7 @@ Keys.register('finance', {
 // ---------- agent tools (bin/finance and the finance MCP server come from this one list) ----------
 import * as kit from '../kit/tools.js';
 const pounds = (v, c = 'GBP') => `${v < 0 ? '-' : ''}${c === 'GBP' ? '£' : c === 'EUR' ? '€' : c + ' '}${(Math.abs(v) / 100).toFixed(2)}`;
-const line = t => `${t.id} ${t.date}${t.time ? ' ' + t.time : ''} ${pounds(t.amount, t.currency)} ${t.name} [${t.category || 'to check'}${t.kind !== 'spend' ? `, ${t.kind}` : ''}]${t.tags?.length ? ' #' + t.tags.join(' #') : ''}`;
+const line = t => `${t.id} ${t.date}${t.time ? ' ' + t.time : ''} ${pounds(t.amount, t.currency)} ${t.name}${t.label ? ` (shop: ${t.shop})` : ''} [${t.category || 'to check'}${t.kind !== 'spend' ? `, ${t.kind}` : ''}]${t.tags?.length ? ' #' + t.tags.join(' #') : ''}${t.items?.length ? ` items: ${t.items.join(', ')}` : ''}${t.note ? ` note: "${t.note}"` : ''}`;
 kit.registerApp('finance', {
     context(shell) { if (!shell?.cwd || !inFinance(shell.cwd)) { const e = new Error('Finance tools work from a shell in the Finance folder.'); e.status = 403; throw e; } return { job: { 'fin-sort': 'categorise', 'fin-mail': 'email', 'fin-price': 'prices', 'fin-chat': 'chat', 'fin-desc': 'describe', 'fin-look': 'lookup' }[Agent.jobOfShell(shell?.name)] || null }; },
     // Finance's own agents (fin-mail, fin-sort, fin-chat) get only their job's tools.
@@ -1414,6 +1518,10 @@ kit.registerApp('finance', {
             run: async (c, a) => { await openDb(); ownJob(c, a.job); Agent.progress(a.job, a); return 'Saved.'; } },
         { name: 'job_done', description: 'Finish a job (categorise, email or prices) with a one-line summary.', inputSchema: kit.obj({ job: kit.str('categorise | email | prices'), summary: kit.str('What you did') }, ['job']),
             run: async (c, a) => { await openDb(); ownJob(c, a.job); Agent.done(a.job, a); log({ kind: 'agent', by: 'agent', what: `${a.job}: ${clip(a.summary, 200)}` }); if (a.job === 'categorise') setTimeout(lookupAfterSort, 60_000).unref?.(); return 'Done.'; } },
+        { name: 'day_lines', description: 'Every line on one day (YYYY-MM-DD), including what is already known about each: label, category, tags, items, the person\'s note. Lines just after midnight belong to the night before.', inputSchema: kit.obj({ date: kit.str('YYYY-MM-DD') }, ['date']),
+            run: async (c, a) => { await openDb(); if (!/^\d{4}-\d{2}-\d{2}$/.test(String(a.date))) throw httpError(400, 'date: YYYY-MM-DD.'); const next = addDays(a.date, 1); const r = transactions({ from: a.date, to: next }).items.filter(t => t.date === a.date || (t.date === next && t.time && t.time < '05:00')); return r.length ? r.map(line).join('\n') : 'No lines that day.'; } },
+        { name: 'label_line', description: 'Record what a line was, from what the person told you: description (short, e.g. "Sam\'s birthday drinks"), items, category id, tags (added to its own), and reason (their words). Only what they said; never invent.', inputSchema: kit.obj({ id: kit.str('Line id'), description: kit.str('Short description'), items: kit.arr('Items'), category: kit.str('Category id'), tags: kit.arr('Tags'), reason: kit.str('Their reason, in their words') }, ['id']),
+            run: async (c, a) => { await openDb(); const v = labelLine(a.id, a, 'agent'); return `Labelled: ${line(v)}`; } },
         { name: 'notes_to_tidy', description: 'Lines the person added a few words to, waiting to be written up: id, date, amount (pence), shop, the bank\'s text and their words.', inputSchema: kit.obj({}),
             run: async () => { await openDb(); return descQueue().map(id => S.get('SELECT * FROM tx WHERE id = ?', id)).filter(Boolean).map(t => ({ id: t.id, date: t.booked, amount: t.amount_home, shop: C.merchantName(t.merchant), bankText: t.raw, words: t.note, category: t.category })); } },
         { name: 'describe_line', description: 'Write up one line from the person\'s words: description (short), items (if they named any), category (an id from categories), tags.', inputSchema: kit.obj({ id: kit.str('Line id'), description: kit.str('A short, clear description'), items: kit.arr('Items, if named'), category: kit.str('Category id'), tags: kit.arr('Tags') }, ['id', 'description']),

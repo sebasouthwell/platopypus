@@ -135,6 +135,29 @@ check('and can only place those unknown shops', lk2 === 403, lk2);
 const lk3 = await kit.call('finance', 'search', lk, { q: 'a' }).then(() => 'ran', e => e.status);
 check('and cannot search the ledger', lk3 === 403);
 
+// ---- 2.44.2: the Bills page and labelling by chat ----
+const bp = F.billsPage();
+check('the bills page has six months, what is left before payday, and a yearly view', bp.months.length === 6 && typeof bp.before === 'number' && Array.isArray(bp.year.bills), JSON.stringify(Object.keys(bp)));
+const bm = F.billsMonth(day(0).slice(0, 7));
+check('a month view has its days, total and paydays', bm.month === day(0).slice(0, 7) && typeof bm.total === 'number' && Array.isArray(bm.paydays));
+S.run("INSERT OR REPLACE INTO bills (id, merchant, name, account, cadence, day, amount_min, amount_max, last, next, source, hidden, updated) VALUES ('b0demo01', 'streamco', 'StreamCo', ?, 'monthly', 5, 999, 999, ?, ?, 'repeat', 0, ?)", main.id, day(20), day(-10), Date.now());
+const bd = F.billDetail('b0demo01');
+check('a bill page has a year figure and 12 months of history', bd.yearly === 999 * 12 && bd.months.length === 12, JSON.stringify([bd.yearly, bd.months.length]));
+F.setBillAlert('b0demo01', true);
+check('an alert can be turned on for a bill', F.billDetail('b0demo01').alert === true);
+F.updateBill('b0demo01', { hidden: 2 });
+check('a bill can be marked as ended (kept, not expected)', F.billDetail('b0demo01').ended === true && !F.billsPage().upcoming.some(x => x.id === 'b0demo01') && F.billsPage().ended.some(x => x.id === 'b0demo01'));
+const chat = { cwd: root, name: 'fin-chat-1' };
+const dl = (await kit.call('finance', 'day_lines', chat, { date: day(0) })).text;
+check('the chat can read a day\'s lines', /copper fox/i.test(dl) && /tesco/i.test(dl), dl);
+const foxId = tx('copper fox').id;
+await kit.call('finance', 'label_line', chat, { id: foxId, description: 'Leaving drinks', category: 'nights-out', tags: ['work'], reason: 'leaving do for a colleague' });
+const lf = F.transactions({ q: 'copper fox' }).items[0];
+check('and label one from what they said (description, tags, reason)', lf.label === 'Leaving drinks' && lf.tags.includes('work') && lf.note === 'leaving do for a colleague', JSON.stringify(lf));
+check('earlier labels show when the chat searches', /Leaving drinks/.test((await kit.call('finance', 'search', chat, { q: 'copper' })).text));
+const nolab = await kit.call('finance', 'label_line', { cwd: root, name: 'fin-mail-1' }, { id: foxId, description: 'x' }).then(() => 'ran', e => e.status);
+check('the email job cannot label lines', nolab === 403);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

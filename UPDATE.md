@@ -1368,6 +1368,19 @@ phone's Update button. Mechanism:
   also used at home; at least three such lines on two or more days at two or more places. Clearer Finance buttons
   (one main action per card; Disconnect as a quiet text button; a working state while they run), relative times on
   source cards, and the Sheet's "New account" tabs show as such before the first read.
+- **2.44.2**: Finance **Bills as a full page** with three views: **Upcoming** (what is left before payday, this month
+  and the next six as bars with a reason when a month is lower, a warning when the paying account may run short,
+  filters by type, bills by week, paid and ended ones folded away), **Month** (a calendar with each day's bills, payday,
+  and how the paying account runs through the month after bills and pay) and **Year** (each bill as a yearly figure,
+  biggest first; subscriptions and price rises as filters). **Each bill has its own page**: next payment, how often,
+  from which account, a year of it, the last 12 months as bars with a price change marked, its payments, the dates from
+  a bill notice, and actions: an alert two days before (a message from 09:00), change the amount, ask Finance about it,
+  "it has ended" (kept, not expected) and "not a bill". **Labelling by chat**: tell Finance about a day or a line
+  ("Friday was Sam's birthday, the Uber was home") and it reads that day's lines (`day_lines`), follows how you
+  labelled similar lines before, and records a description, items, category, tags and your reason (`label_line`);
+  "Help me label my spending" has it ask about one day at a time. A chat button on each day in Spending and "Talk
+  about it" on a line open the chat about them; the chat has a microphone where the browser offers speech to text.
+  Lines shown to agents carry their label, items and note. Logos drawn in light colours get a dark tile.
 
 ## Release checklist
 

@@ -113,7 +113,8 @@ export function fromNotice({ merchant, name, dates, account = null }) {
 export function list() { return S.all('SELECT * FROM bills ORDER BY hidden, next'); }
 export function update(id, b = {}) {
     const x = S.get('SELECT * FROM bills WHERE id = ?', String(id || '')); if (!x) { const e = new Error('No such bill.'); e.status = 404; throw e; }
-    if (b.hidden !== undefined) S.run('UPDATE bills SET hidden = ? WHERE id = ?', b.hidden ? 1 : 0, x.id);
+    // hidden: 1 = not a bill (never shown), 2 = it has ended (kept in the record, not expected any more).
+    if (b.hidden !== undefined) S.run('UPDATE bills SET hidden = ? WHERE id = ?', b.hidden === 2 ? 2 : b.hidden ? 1 : 0, x.id);
     if (b.name !== undefined) S.run('UPDATE bills SET name = ? WHERE id = ?', String(b.name).slice(0, 60) || x.name, x.id);
     if (b.amount !== undefined) { const n = Math.round(Number(b.amount)); if (n > 0) S.run('UPDATE bills SET amount_min = ?, amount_max = ?, source = ? WHERE id = ?', n, n, 'person', x.id); }
     return S.get('SELECT * FROM bills WHERE id = ?', x.id);

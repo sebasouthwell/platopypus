@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance Bills (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All names and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1260px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 1120px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden; background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 18px 16px 40px; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .hdr .back { color: var(--brass); font-size: 16px; } .hdr b { font-size: 17px; }
+  .chat { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--brass); }
+  .chat svg { width: 22px; height: 22px; }
+  .seg { display: flex; gap: 4px; padding: 4px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; margin-bottom: 14px; overflow: hidden; white-space: nowrap; }
+  .seg span { padding: 8px 12px; border-radius: 10px; color: var(--mist); font-size: 14px; font-weight: 500; }
+  .seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .muted { color: var(--mist); } .small { font-size: 12.5px; } .dim { color: var(--dim); }
+  .num { font-variant-numeric: tabular-nums; }
+  .big { font-size: 38px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; }
+  .h2 { font-size: 15px; font-weight: 650; margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .h2 .muted { font-weight: 400; font-size: 12.5px; }
+  .chips { display: flex; gap: 6px; overflow: hidden; margin: 0 0 12px; }
+  .fchip { flex: none; font-size: 13px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rail); color: var(--mist); background: var(--hull); }
+  .fchip.on { background: rgba(240,184,64,.14); border-color: rgba(240,184,64,.45); color: var(--brass); }
+  .months { display: flex; gap: 8px; align-items: flex-end; height: 92px; margin-top: 14px; }
+  .months div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; color: var(--dim); }
+  .months i { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: rgba(51,140,237,.45); }
+  .months .now i { background: #338ced; }
+  .months b { color: var(--foam); font-size: 11px; font-weight: 600; }
+  .split { display: flex; justify-content: space-between; font-size: 13px; color: var(--mist); margin-top: 8px; }
+  .split b { color: var(--foam); }
+  .wk { font-size: 12px; color: var(--dim); margin: 12px 2px 6px; font-weight: 600; letter-spacing: .02em; }
+  .bill { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-top: 1px solid var(--rail); }
+  .bill:first-child { border-top: 0; padding-top: 2px; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #111; flex: none; }
+  .logo.ic { background: var(--hull-2); color: var(--mist); }
+  .logo.ic svg { width: 17px; height: 17px; }
+  .bill .t { flex: 1; min-width: 0; } .bill .t div:first-child { font-weight: 550; }
+  .bill .a { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bill .a small { display: block; font-size: 11px; font-weight: 500; }
+  .up { color: var(--flare); } .ok { color: var(--kelp); }
+  .paid { opacity: .55; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--hull-2); color: var(--mist); }
+  .tag.warn { background: rgba(244,106,92,.14); color: var(--flare); }
+  .tag.kelp { background: rgba(63,211,154,.14); color: var(--kelp); }
+  .short { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border-radius: 14px; margin-bottom: 12px; background: rgba(244,106,92,.10); border: 1px solid rgba(244,106,92,.4); font-size: 13.5px; line-height: 1.4; }
+  .short svg { width: 18px; height: 18px; color: var(--flare); flex: none; margin-top: 1px; }
+  /* detail */
+  .dhead { display: flex; gap: 12px; align-items: center; margin: 4px 0 12px; }
+  .dhead .logo { width: 52px; height: 52px; border-radius: 14px; font-size: 18px; }
+  .dhead h2 { margin: 0; font-size: 22px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .facts > div { background: var(--sea); border: 1px solid var(--rail); border-radius: 12px; padding: 10px 12px; }
+  .facts .k { font-size: 11.5px; color: var(--dim); } .facts .v { font-weight: 600; margin-top: 2px; }
+  .hist { display: flex; gap: 5px; align-items: flex-end; height: 86px; margin-top: 12px; position: relative; }
+  .hist div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
+  .hist i { display: block; width: 100%; border-radius: 3px 3px 1px 1px; background: rgba(240,184,64,.4); }
+  .hist .rise i { background: var(--brass); }
+  .note { font-size: 12.5px; color: var(--mist); margin-top: 8px; }
+  .row2 { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--rail); font-size: 14px; }
+  .row2:first-child { border-top: 0; }
+  .acts { display: grid; gap: 8px; }
+  .act { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rail); background: var(--hull); font-size: 14.5px; font-weight: 550; }
+  .act .muted { font-weight: 400; font-size: 12.5px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 12px 5px 5px; border-radius: 999px; border: 1px solid rgba(63,211,154,.45); background: rgba(63,211,154,.10); color: var(--foam); }
+  .pill .k { width: 26px; height: 16px; border-radius: 8px; background: var(--kelp); position: relative; } .pill .k::after { content: ''; position: absolute; top: 2px; left: 12px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .yr .bill .a { min-width: 86px; }
+  .views { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--hull-2); margin: -4px 0 12px; }
+  .views span { flex: 1; text-align: center; padding: 7px 0; border-radius: 9px; font-size: 13.5px; color: var(--mist); font-weight: 500; }
+  .views span.on { background: var(--foam); color: #0B1424; font-weight: 650; }
+  .mhead { display: flex; align-items: center; justify-content: space-between; text-align: center; margin-bottom: 10px; }
+  .mhead .arr { width: 34px; height: 34px; border-radius: 10px; background: var(--hull-2); display: grid; place-items: center; color: var(--mist); font-size: 18px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal .wd { text-align: center; font-size: 11px; color: var(--dim); padding-bottom: 2px; }
+  .cd { aspect-ratio: 1 / 1.08; border-radius: 9px; background: var(--sea); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 4px; gap: 1px; }
+  .cd.off { background: transparent; }
+  .cd .dn { font-size: 12px; color: var(--mist); }
+  .cd .amt { font-size: 10px; font-weight: 650; color: var(--foam); font-variant-numeric: tabular-nums; }
+  .cd.has { background: rgba(51,140,237,.16); }
+  .cd.big { background: rgba(51,140,237,.38); }
+  .cd.up .amt { color: var(--flare); }
+  .cd.pay { background: rgba(63,211,154,.16); box-shadow: inset 0 0 0 1px rgba(63,211,154,.5); }
+  .cd .amt.in { color: var(--kelp); }
+  .cd.sel { box-shadow: inset 0 0 0 2px var(--brass); }
+  .legend2 { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--mist); margin-top: 10px; }
+  .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: rgba(51,140,237,.16); margin-right: 5px; vertical-align: -1px; }
+  .lg.big { background: rgba(51,140,237,.38); } .lg.pay { background: rgba(63,211,154,.16); box-shadow: inset 0 0 0 1px rgba(63,211,154,.5); }
+  .bar { height: 6px; border-radius: 3px; background: var(--hull-2); margin-top: 5px; overflow: hidden; } .bar i { display: block; height: 100%; background: #338ced; }
+</style></head>
+<body>
+<div class="intro">
+  <h1>Finance: Bills as a full page</h1>
+  <p>Bills gets three views for three questions, switched at the top: <b>Upcoming</b> (am I covered until payday? the default), <b>Month</b> (which days does money go out? a calendar), and <b>Year</b> (what do bills cost me in all, and where would cutting back matter?). Each bill opens its own page. 1. <b>Upcoming</b>: what is due before payday and over the next months, a month-by-month total, filters by type, and the list grouped by week with paid ones ticked off. A warning when the paying account will be short. 2. <b>Each bill opens a full page</b>: next payment, how often and from which account, its last 12 payments as bars (a price change marked), every payment line, notices from email (e.g. council tax instalments), and what you can do: change the amount, an alert before it goes out, "it has ended", "not a bill". 3. <b>What they cost a year</b>: every bill turned into a yearly figure, biggest first, to see where cutting back would matter. Figures are information, not advice.</p>
+</div>
+<div class="deck">
+
+<!-- 1. Bills page -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg class="i"><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span>Today</span><span>Overview</span><span>Spending</span><span class="on">Bills</span><span>Plans</span></div>
+  <div class="views"><span class="on">Upcoming</span><span>Month</span><span>Year</span></div>
+  <div class="card">
+    <div class="muted small">Still to go before payday (Thu 31 Dec)</div>
+    <div class="big num">£0 <span class="muted" style="font-size:15px;font-weight:500">nothing left this period</span></div>
+    <div class="split"><span>January: <b>£1,197</b> in 9 bills</span><span>Next 60 days: <b>£2,424</b></span></div>
+    <div class="months">
+      <div class="now"><b>£1,197</b><i style="height:56px"></i>Jan</div><div><b>£1,051</b><i style="height:49px"></i>Feb</div><div><b>£1,051</b><i style="height:49px"></i>Mar</div><div><b>£1,197</b><i style="height:56px"></i>Apr</div><div><b>£1,197</b><i style="height:56px"></i>May</div><div><b>£1,240</b><i style="height:60px"></i>Jun</div>
+    </div>
+    <div class="dim small" style="margin-top:6px">Feb and Mar are lower: no council tax those months.</div>
+  </div>
+  <div class="short"><svg class="i"><use href="/sprite.svg#i-zap"/></svg><span><b>Demo Everyday may be £64 short on 1 Jan</b> when the rent goes out, unless your pay lands first (due 31 Dec).</span></div>
+  <div class="chips"><span class="fchip on">All 11</span><span class="fchip">Housing</span><span class="fchip">Utilities</span><span class="fchip">Subscriptions 4</span><span class="fchip">Pay later</span></div>
+  <div class="h2">Coming up <span class="muted">by week</span></div>
+  <div class="card" style="padding:4px 14px 8px">
+    <div class="wk">THIS WEEK</div>
+    <div class="bill"><span class="logo ic"><svg class="i"><use href="/sprite.svg#i-home"/></svg></span><div class="t"><div>Harbour Lettings Rent</div><div class="muted small">Fri 1 Jan · Demo Everyday</div></div><div class="a">£875.00</div></div>
+    <div class="bill"><span class="logo">PG</span><div class="t"><div>PureGym</div><div class="muted small">Sat 2 Jan · Demo Everyday</div></div><div class="a">£24.99</div></div>
+    <div class="bill"><span class="logo" style="background:#e5007e;color:#fff">O</span><div class="t"><div>Octopus Energy</div><div class="muted small">Sun 3 Jan · varies</div></div><div class="a">£84–95</div></div>
+    <div class="wk">NEXT WEEK</div>
+    <div class="bill"><span class="logo" style="background:#000;color:#e50914">N</span><div class="t"><div>Netflix</div><div class="muted small">Tue 5 Jan · Demo Credit card</div></div><div class="a">£10.99</div></div>
+    <div class="bill"><span class="logo">gg</span><div class="t"><div>giffgaff</div><div class="muted small">Fri 8 Jan</div></div><div class="a">£12.00</div></div>
+    <div class="bill"><span class="logo" style="background:#c8102e;color:#fff">VM</span><div class="t"><div>Virgin Media <span class="tag warn">price up</span></div><div class="muted small">Tue 12 Jan</div></div><div class="a">£36.00<small class="up">was £32</small></div></div>
+    <div class="wk">LATER IN JANUARY</div>
+    <div class="bill"><span class="logo ic"><svg class="i"><use href="/sprite.svg#i-file-text"/></svg></span><div class="t"><div>Northtown Council Tax <span class="tag kelp">from a notice</span></div><div class="muted small">Fri 15 Jan · 9 of 10</div></div><div class="a">£146.00</div></div>
+    <div class="bill"><span class="logo" style="background:#1db954;color:#000">S</span><div class="t"><div>Spotify</div><div class="muted small">Tue 19 Jan · Demo Credit card</div></div><div class="a">£11.99</div></div>
+    <div class="wk">PAID THIS PERIOD</div>
+    <div class="bill paid"><span class="logo ic"><svg class="i"><use href="/sprite.svg#i-check"/></svg></span><div class="t"><div>Harbour Lettings Rent</div><div class="muted small">Paid Tue 1 Dec</div></div><div class="a">£875.00</div></div>
+  </div>
+</div></div>
+<p class="cap"><b>Upcoming</b> (the default, because the usual question is "am I covered until payday?"): what is left before payday, January's total and the next six months (lower months are explained), a warning when an account will run short, filters by type, and the list by week. Each row opens the bill.</p>
+</div>
+
+
+<!-- 4. Month -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg class="i"><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span>Today</span><span>Overview</span><span>Spending</span><span class="on">Bills</span><span>Plans</span></div>
+  <div class="views"><span>Upcoming</span><span class="on">Month</span><span>Year</span></div>
+  <div class="card">
+    <div class="mhead"><span class="arr">‹</span><div><b>January 2027</b><div class="muted small">9 bills · <b style="color:var(--foam)">£1,197</b> · pay £2,650 on Fri 29</div></div><span class="arr">›</span></div>
+    <div class="cal"><div class="wd">M</div><div class="wd">T</div><div class="wd">W</div><div class="wd">T</div><div class="wd">F</div><div class="wd">S</div><div class="wd">S</div><div class="cd off"></div><div class="cd off"></div><div class="cd off"></div><div class="cd off"></div><div class="cd has big"><span class="dn">1</span><span class="amt">£875</span></div><div class="cd has"><span class="dn">2</span><span class="amt">£25</span></div><div class="cd has"><span class="dn">3</span><span class="amt">£89</span></div><div class="cd"><span class="dn">4</span></div><div class="cd has"><span class="dn">5</span><span class="amt">£11</span></div><div class="cd"><span class="dn">6</span></div><div class="cd"><span class="dn">7</span></div><div class="cd has"><span class="dn">8</span><span class="amt">£12</span></div><div class="cd"><span class="dn">9</span></div><div class="cd"><span class="dn">10</span></div><div class="cd"><span class="dn">11</span></div><div class="cd has up sel"><span class="dn">12</span><span class="amt">£36</span></div><div class="cd"><span class="dn">13</span></div><div class="cd"><span class="dn">14</span></div><div class="cd has"><span class="dn">15</span><span class="amt">£146</span></div><div class="cd"><span class="dn">16</span></div><div class="cd"><span class="dn">17</span></div><div class="cd"><span class="dn">18</span></div><div class="cd has"><span class="dn">19</span><span class="amt">£12</span></div><div class="cd"><span class="dn">20</span></div><div class="cd"><span class="dn">21</span></div><div class="cd"><span class="dn">22</span></div><div class="cd"><span class="dn">23</span></div><div class="cd"><span class="dn">24</span></div><div class="cd"><span class="dn">25</span></div><div class="cd"><span class="dn">26</span></div><div class="cd"><span class="dn">27</span></div><div class="cd has"><span class="dn">28</span><span class="amt">£300</span></div><div class="cd pay"><span class="dn">29</span><span class="amt in">+£2.6k</span></div><div class="cd"><span class="dn">30</span></div><div class="cd"><span class="dn">31</span></div></div>
+    <div class="legend2"><span><i class="lg big"></i>£100 or more</span><span><i class="lg"></i>a bill</span><span><i class="lg pay"></i>payday</span></div>
+  </div>
+  <div class="h2">Tue 12 January</div>
+  <div class="card" style="padding:6px 14px">
+    <div class="bill"><span class="logo" style="background:#c8102e;color:#fff">VM</span><div class="t"><div>Virgin Media <span class="tag warn">price up</span></div><div class="muted small">Demo Everyday · balance after: about £1,480</div></div><div class="a">£36.00</div></div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between"><b>Demo Everyday through January</b><span class="muted small">after bills</span></div>
+    <svg viewBox="0 0 330 90" width="100%" height="90" style="margin-top:8px"><line x1="0" y1="70" x2="330" y2="70" stroke="rgba(244,106,92,.5)" stroke-dasharray="4 4"/><text x="2" y="84" fill="var(--dim)" font-size="10">£0</text><polyline fill="none" stroke="#338ced" stroke-width="2" points="0,30 10,62 20,64 32,66 50,66 70,67 120,68 150,70 160,70 200,71 270,72 280,20 330,22"/><circle cx="150" cy="70" r="3" fill="var(--flare)"/><text x="156" y="60" fill="var(--flare)" font-size="10">lowest £12 on 15 Jan</text></svg>
+    <div class="dim small">Bills only (not your day-to-day spending). Pay lands on the 29th.</div>
+  </div>
+</div></div>
+<p class="cap"><b>Month</b>: a calendar with each day's bills on it (big ones stand out, a price rise is marked), payday in green, and the month's total. Tap a day for its bills. Below, how the paying account runs through the month after bills, so a tight day shows before it happens.</p>
+</div>
+
+<!-- 2. One bill -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Bills</span><b></b><span class="chat"><svg class="i"><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="dhead"><span class="logo" style="background:#c8102e;color:#fff">VM</span><div><h2>Virgin Media</h2><div class="muted small">Broadband · bills</div></div></div>
+  <div class="facts">
+    <div><div class="k">Next payment</div><div class="v">£36.00 · Tue 12 Jan</div></div>
+    <div><div class="k">How often</div><div class="v">Monthly, around the 12th</div></div>
+    <div><div class="k">From</div><div class="v">Demo Everyday</div></div>
+    <div><div class="k">A year</div><div class="v">£432</div></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <div style="display:flex;justify-content:space-between"><b>Last 12 payments</b><span class="tag warn">up £4 from Nov</span></div>
+    <div class="hist">
+      <div><i style="height:52px"></i>Jan</div><div><i style="height:52px"></i>Feb</div><div><i style="height:52px"></i>Mar</div><div><i style="height:52px"></i>Apr</div><div><i style="height:52px"></i>May</div><div><i style="height:52px"></i>Jun</div><div><i style="height:52px"></i>Jul</div><div><i style="height:52px"></i>Aug</div><div><i style="height:52px"></i>Sep</div><div><i style="height:52px"></i>Oct</div><div class="rise"><i style="height:58px"></i>Nov</div><div class="rise"><i style="height:58px"></i>Dec</div>
+    </div>
+    <div class="note">£32.00 a month until October, £36.00 since November (+12.5%). Tap a bar for that payment.</div>
+  </div>
+  <div class="h2">Payments</div>
+  <div class="card" style="padding:6px 14px">
+    <div class="row2"><span>Sat 12 Dec</span><b class="num">£36.00</b></div>
+    <div class="row2"><span>Thu 12 Nov</span><b class="num">£36.00</b></div>
+    <div class="row2"><span>Mon 12 Oct</span><b class="num">£32.00</b></div>
+    <div class="row2"><span class="muted">9 more</span><span class="link" style="color:var(--brass)">All in Spending ›</span></div>
+  </div>
+  <div class="h2">From your email</div>
+  <div class="card note" style="margin:0 0 12px">“Your price is changing” notice, 2 Oct: £32 → £36 from November.</div>
+  <div class="h2">What you can do</div>
+  <div class="acts">
+    <div class="act"><span>Alert me 2 days before</span><span class="pill"><span class="k"></span>On</span></div>
+    <div class="act"><span>Change the amount<div class="muted">If it is not £36.00 next time</div></span><span class="muted">›</span></div>
+    <div class="act"><span>Ask Finance about it<div class="muted">“Is £36 a lot for broadband?”</div></span><span class="muted">›</span></div>
+    <div class="act"><span>It has ended<div class="muted">Stop expecting it from now</div></span><span class="muted">›</span></div>
+    <div class="act" style="color:var(--flare)"><span>Not a bill<div class="muted">Never show it here</div></span><span class="muted">›</span></div>
+  </div>
+</div></div>
+<p class="cap"><b>One bill</b>: the next payment and a yearly figure, its last 12 payments with a price change marked, every payment line, what email said about it, and what you can do. "Ask Finance" opens the chat about this bill.</p>
+</div>
+
+<!-- 3. A year -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg class="i"><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span>Today</span><span>Overview</span><span>Spending</span><span class="on">Bills</span><span>Plans</span></div>
+  <div class="views"><span>Upcoming</span><span>Month</span><span class="on">Year</span></div>
+  <div class="card">
+    <div class="muted small">All your bills, a year</div>
+    <div class="big num">£13,980</div>
+    <div class="split"><span>Without rent: <b>£3,480</b></span><span>Subscriptions: <b>£419</b></span></div>
+  </div>
+  <div class="chips"><span class="fchip on">Biggest first</span><span class="fchip">Subscriptions</span><span class="fchip">Price went up</span></div>
+  <div class="card yr" style="padding:6px 14px">
+    <div class="bill"><span class="logo ic"><svg class="i"><use href="/sprite.svg#i-home"/></svg></span><div class="t"><div>Harbour Lettings Rent</div><div class="bar"><i style="width:100%"></i></div></div><div class="a">£10,500<small class="dim">£875 a month</small></div></div>
+    <div class="bill"><span class="logo" style="background:#e5007e;color:#fff">O</span><div class="t"><div>Octopus Energy</div><div class="bar"><i style="width:10.5%"></i></div></div><div class="a">£1,068<small class="dim">about £89</small></div></div>
+    <div class="bill"><span class="logo ic"><svg class="i"><use href="/sprite.svg#i-file-text"/></svg></span><div class="t"><div>Council Tax</div><div class="bar"><i style="width:14%"></i></div></div><div class="a">£1,460<small class="dim">10 × £146</small></div></div>
+    <div class="bill"><span class="logo" style="background:#c8102e;color:#fff">VM</span><div class="t"><div>Virgin Media <span class="tag warn">up</span></div><div class="bar"><i style="width:4%"></i></div></div><div class="a">£432<small class="dim">£36 a month</small></div></div>
+    <div class="bill"><span class="logo">PG</span><div class="t"><div>PureGym</div><div class="bar"><i style="width:3%"></i></div></div><div class="a">£300<small class="dim">£24.99</small></div></div>
+    <div class="bill"><span class="logo">gg</span><div class="t"><div>giffgaff</div><div class="bar"><i style="width:1.4%"></i></div></div><div class="a">£144<small class="dim">£12</small></div></div>
+    <div class="bill"><span class="logo" style="background:#1db954;color:#000">S</span><div class="t"><div>Spotify</div><div class="bar"><i style="width:1.4%"></i></div></div><div class="a">£144<small class="dim">£11.99</small></div></div>
+    <div class="bill"><span class="logo" style="background:#000;color:#e50914">N</span><div class="t"><div>Netflix</div><div class="bar"><i style="width:1.3%"></i></div></div><div class="a">£132<small class="dim">£10.99</small></div></div>
+  </div>
+  <div class="dim small" style="margin:0 4px">Each bill as a year: monthly × 12, council tax by its instalments, energy at its average.</div>
+</div></div>
+<p class="cap"><b>Year</b>: every bill as one yearly figure with a bar, biggest first, with filters for subscriptions and for bills whose price went up. Tap one to open it.</p>
+</div>
+
+</div>
+</body></html>

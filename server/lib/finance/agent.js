@@ -35,7 +35,7 @@ export const JOB_TOOLS = {
     // Looking up shops it does not know: their names only (no amounts, dates or people), web search but no web fetch
     // (a search cannot send anything to a site someone chose), and it can only place those shops.
     'fin-look': ['unknown_merchants', 'categories', 'place_merchant', 'job_progress', 'job_done'],
-    'fin-chat': ['summary', 'search', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'job_progress', 'job_done'],
+    'fin-chat': ['summary', 'search', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'day_lines', 'label_line', 'to_check', 'place_merchant', 'job_progress', 'job_done'],
 };
 export const jobOfShell = name => Object.keys(JOB_TOOLS).find(p => String(name || '').startsWith(p + '-')) || null;
 // Read-only tools of the Claude app's Gmail connector: the only connector tools the email job is allowed.

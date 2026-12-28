@@ -16,8 +16,13 @@ function softReload() { clearTimeout(softT); softT = setTimeout(() => { const ty
 export function setup(ctx) {
     // A button that starts work (check, read, connect, sync) shows it is working until the page redraws.
     document.addEventListener('click', e => { const b = e.target.closest?.('#page-finance .btn'); if (!b || b.disabled) return; if (!Object.keys(b.dataset).some(k => /sync|connect|prices|incon|save|refresh/i.test(k))) return; b.classList.add('busy'); setTimeout(() => b.classList.remove('busy'), 20_000); }, true);
+    // A logo drawn in light colours on a transparent background (white artwork) gets a dark tile instead of white.
+    document.addEventListener('load', e => { const i = e.target; if (i?.tagName !== 'IMG' || !i.closest?.('#page-finance .ico, #page-finance .fin-blogo')) return;
+        try { const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; let lum = 0, n = 0, clear = 0;
+            for (let k = 0; k < d.length; k += 4) { if (d[k + 3] < 40) { clear++; continue; } lum += 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]; n++; }
+            if (n && clear > 40 && lum / n > 200) i.classList.add('light'); } catch { /* not readable */ } }, true);
     // A shop logo that cannot be loaded leaves its category icon showing.
-    document.addEventListener('error', e => { const i = e.target; if (i?.tagName === 'IMG' && i.closest?.('#page-finance .ico')) { i.closest('.ico').classList.remove('has-logo'); i.remove(); } }, true);
+    document.addEventListener('error', e => { const i = e.target; if (i?.tagName === 'IMG' && i.closest?.('#page-finance .ico, #page-finance .fin-blogo')) { i.closest('.ico')?.classList.remove('has-logo'); i.remove(); } }, true);
     C = { ...ctx, api: async (url, opts = {}) => { const r = await ctx.api(url, opts); if ((opts.method || 'GET') !== 'GET' && String(url).startsWith('/api/finance')) { lastWrite = Date.now(); FC.invalidate(); } return r; } };
 }
 
@@ -47,6 +52,7 @@ function live() {
 }
 export async function load(tab) {
     if (tab === 'chat') { openChatSheet(); return; }   // the chat is a sheet now, opened from anywhere in Finance
+    if (tab && tab !== S.tab) billOpen = null;   // a bill's page closes when you change tab
     if (tab) S.tab = tab;
     if (S.tab === 'chat') S.tab = 'today';
     live();
@@ -155,7 +161,7 @@ async function renderSpending(el) {
       <div class="fin-chips">${chips.map(([k, l, on]) => `<button class="fin-chip ${on ? 'on' : ''}" data-chip="${C.esc(k)}">${C.esc(l)}</button>`).join('')}</div>
       ${chk && chk.merchants.length ? `<div class="fin-card fin-review"><div class="fin-row-h"><b>Place these merchants</b><span class="fin-sortbtns"><button class="text-btn small" data-sortai>${C.icon('claude')}Sort them</button><button class="text-btn small" data-lookai title="Looks up shop names on the web (names only)">${C.icon('search')}Look them up</button></span></div><p class="muted small">One choice covers every line, now and later.</p>${chk.merchants.slice(0, 12).map(m => `<div class="fin-rv"><div><div class="t">${C.esc(m.name)}</div><div class="muted small">${m.count} × · ${C.esc(money(m.total, cur))} · ${C.esc(m.example)}</div></div><select data-place="${C.esc(m.merchant)}"><option value="">Category…</option>${S.cats.map(c => `<option value="${c.id}">${C.esc(c.title)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
       <div class="fin-sum muted small">${r.total} line${r.total === 1 ? '' : 's'}${r.spent ? ` · spent ${C.esc(money(-r.spent, cur))}` : ''}</div>
-      ${[...byDay].map(([d, items]) => `<div class="fin-day"><span>${C.esc(fmtDay(d))}</span><span>${C.esc(money(items.filter(t => t.kind === 'spend').reduce((s, t) => s + t.amountHome, 0), cur))}</span></div>
+      ${[...byDay].map(([d, items]) => `<div class="fin-day"><span class="fin-dayt">${C.esc(fmtDay(d))}<button class="fin-dayask" data-dayask="${C.esc(d)}" aria-label="Talk to Finance about ${C.esc(fmtDay(d))}" title="Talk about this day">${C.icon('chat')}</button></span><span>${C.esc(money(items.filter(t => t.kind === 'spend').reduce((s, t) => s + t.amountHome, 0), cur))}</span></div>
         <div class="fin-card fin-list">${items.map(t => txRow(t)).join('')}</div>`).join('') || '<p class="muted fin-none">Nothing here.</p>'}
       ${r.pages > 1 ? `<div class="fin-pager">${S.page > 0 ? '<button class="btn" data-pg="-1">Newer</button>' : ''}<span class="muted small">Page ${r.page + 1} of ${r.pages}</span>${S.page + 1 < r.pages ? '<button class="btn" data-pg="1">Older</button>' : ''}</div>` : ''}`;
     el.querySelector('[data-facc]').onchange = e => { S.acc = e.target.value; S.page = 0; renderSpending(el).catch(err => C.toast(err.message, true)); };
@@ -165,6 +171,7 @@ async function renderSpending(el) {
     el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { S.page = Math.max(0, S.page + Number(b.dataset.pg)); renderSpending(el).catch(err => C.toast(err.message, true)); });
     el.querySelectorAll('[data-place]').forEach(s => s.onchange = async () => { if (!s.value) return; try { const r2 = await C.api('/api/finance/merchant', { method: 'POST', body: { merchant: s.dataset.place, category: s.value } }); C.toast(`${r2.updated} line${r2.updated === 1 ? '' : 's'} placed`); await load(); } catch (e) { C.toast(e.message, true); } });
     el.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => openTx(b.dataset.tx));
+    el.querySelectorAll('[data-dayask]').forEach(b => b.onclick = e => { e.stopPropagation(); openChatSheet(`About ${fmtDay(b.dataset.dayask)} (${b.dataset.dayask}): `); });
     el.querySelector('[data-lookai]')?.addEventListener('click', async () => { try { await C.api('/api/finance/agent/lookup', { method: 'POST', body: {} }); C.toast('Looking the shop names up on the web (names only).'); } catch (e) { C.toast(e.message, true); } });
     el.querySelector('[data-sortai]')?.addEventListener('click', async () => { try { await C.api('/api/finance/agent/categorise', { method: 'POST', body: {} }); C.toast('An agent is sorting them in the background.'); } catch (e) { C.toast(e.message, true); } });
 }
@@ -186,7 +193,8 @@ async function openTx(id, preset = null) {
       <label class="fin-field">Tags<input name="tags" value="${C.esc(t.tags.map(g => '#' + g).join(' '))}" placeholder="#with-sam #birthday"></label>
       <label class="fin-field">What was it? <span class="muted small" style="text-transform:none;letter-spacing:0">A few words; Finance writes it up</span><input name="note" value="${C.esc(t.note || '')}" maxlength="300" placeholder="e.g. flowers for mum's birthday, 2 pints with Sam"></label>
       ${t.label ? `<p class="muted small" style="margin:-4px 2px 10px">Written up as <b>${C.esc(t.label)}</b>${t.items?.length ? `: ${C.esc(t.items.join(', '))}` : ''}</p>` : ''}
-      <div class="buttons"><button data-close>Cancel</button><button class="primary" data-save>Save</button></div>`, { size: 'small' });
+      <div class="buttons"><button data-talk>${C.icon('chat')}Talk about it</button><button data-close>Cancel</button><button class="primary" data-save>Save</button></div>`, { size: 'small' });
+    C.$('[data-talk]', panel).onclick = () => openChatSheet(`About ${t.name} on ${fmtDay(t.date)} (${t.date}${t.time ? ` ${t.time}` : ''}, ${money(t.amount, t.currency)}): `);
     const catSel = C.$('[name=cat]', panel);
     if (preset && [...catSel.options].some(o => o.value === preset)) catSel.value = preset;
     catSel.addEventListener('change', async () => { if (catSel.value !== '__new') return; const c = await newCategoryDialog(); openTx(id, c?.id || t.category); });
@@ -263,16 +271,129 @@ function wireMonzo(el) {
 // ---------- bills ----------
 const CAD = { monthly: 'Monthly', weekly: 'Weekly', fortnightly: 'Every 2 weeks', 'four-weekly': 'Every 4 weeks', yearly: 'Yearly' };
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// ---------- bills: three views (upcoming, a month, a year) and a page per bill ----------
+let billView = 'upcoming', billMonth = null, billFilter = '', billYearBy = 'big', billSel = null, billOpen = null;
+const MON_L = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const billIcon = b => b.logo ? `<span class="fin-blogo"><img src="/api/finance/logo/${C.esc(b.logo)}" alt="" loading="lazy">${C.icon(catOf(b.category).icon || 'clock')}</span>` : `<span class="fin-blogo ic">${C.icon(b.category ? catOf(b.category).icon : 'clock')}</span>`;
 async function renderBills(el) {
-    const r = await fget('/api/finance/bills'); const cur = S.ov.homeCurrency;
-    const upcoming = r.due.filter(b => !b.paid); const total = upcoming.reduce((a, b) => a + b.amount, 0);
-    el.innerHTML = `<div class="fin-sub fin-top"><span>Next 60 days · <b>${C.esc(money(total, cur, { whole: true }))}</b> expected</span><button class="text-btn" data-bref>Look again</button></div>
-      ${r.shortfalls.map(x => `<div class="fin-card fin-alert bad">${C.icon('zap')}<span><b>${C.esc(x.accountName)} will be ${C.esc(money(x.short, cur))} short on ${C.esc(fmtDay(x.date))}</b> for ${C.esc(x.bill)}. Move money in before then.</span></div>`).join('')}
-      ${upcoming.length ? `<div class="fin-card fin-list">${upcoming.map(b => `<div class="fin-bill"><div class="d"><b>${Number(b.date.slice(8, 10))}</b><span>${MONTHS[Number(b.date.slice(5, 7))]}</span></div><div><div class="t">${C.esc(b.name)}</div><div class="m"><span class="tag dim">${C.esc(CAD[b.cadence] || b.cadence)}</span>${b.skip?.length ? `<span>none in ${b.skip.map(m => MONTHS[m]).join(', ')}</span>` : ''}${b.accountName ? `<span>from ${C.esc(b.accountName)}</span>` : ''}</div></div><div class="a">${b.latest ? `${C.esc(money(b.latest, cur))}<small class="fin-was">${b.latest > b.was ? 'up' : 'down'} from ${C.esc(money(b.was, cur))}</small>` : b.varies ? `${C.esc(money(b.min, cur, { whole: true }))}–${C.esc(money(b.max, cur, { whole: true }).replace(/^[^0-9]+/, ''))}` : C.esc(money(b.amount, cur))}</div></div>`).join('')}</div>` : `<div class="fin-empty">${C.icon('clock')}<h3>No bills found yet</h3><p class="muted">Bills are found from payments that repeat (monthly, weekly, yearly). They show up once there are three of each.</p></div>`}
-      ${r.bills.length ? `<div class="fin-h2">All repeat payments</div><div class="fin-card fin-list">${r.bills.map(b => `<div class="fin-bill ${b.hidden ? 'off' : ''}"><div class="d"><b>${b.day || '–'}</b><span>${C.esc((CAD[b.cadence] || '').split(' ')[0])}</span></div><div><div class="t">${C.esc(b.name)}</div><div class="m">last ${C.esc(b.last)}${b.next ? ` · next ${C.esc(b.next)}` : ''}</div></div><button class="text-btn" data-bhide="${b.id}" data-h="${b.hidden ? 0 : 1}">${b.hidden ? 'Show' : 'Not a bill'}</button></div>`).join('')}</div>` : ''}`;
-    el.querySelector('[data-bref]').onclick = async () => { try { const x = await C.api('/api/finance/bills/refresh', { method: 'POST', body: {} }); C.toast(`${x.found} repeat payments`); await load('bills'); } catch (e) { C.toast(e.message, true); } };
-    el.querySelectorAll('[data-bhide]').forEach(b => b.onclick = async () => { try { await C.api(`/api/finance/bills/${b.dataset.bhide}`, { method: 'POST', body: { hidden: b.dataset.h === '1' } }); await load('bills'); } catch (e) { C.toast(e.message, true); } });
+    if (billOpen) return renderBill(el, billOpen);
+    const cur = S.ov.homeCurrency;
+    const views = `<div class="fin-views" role="tablist">${[['upcoming', 'Upcoming'], ['month', 'Month'], ['year', 'Year']].map(([k, l]) => `<button data-bv="${k}" class="${billView === k ? 'on' : ''}" role="tab" aria-selected="${billView === k}">${l}</button>`).join('')}</div>`;
+    let body = '';
+    if (billView === 'month') body = await billsMonthHTML(cur);
+    else {
+        const r = await fget('/api/finance/bills/page'); if (!r?.months) return;
+        body = billView === 'year' ? billsYearHTML(r, cur) : billsUpcomingHTML(r, cur);
+        el._bills = r;
+    }
+    el.innerHTML = views + body + `<div class="fin-billfoot"><button class="text-btn small" data-bref>${C.icon('refresh')}Look for bills again</button></div>`;
+    el.querySelectorAll('[data-bv]').forEach(b => b.onclick = () => { billView = b.dataset.bv; renderBills(el).catch(e => C.toast(e.message, true)); });
+    el.querySelectorAll('[data-bill]').forEach(b => b.onclick = () => { billOpen = b.dataset.bill; renderBills(el).catch(e => C.toast(e.message, true)); window.scrollTo?.(0, 0); document.getElementById('page-finance').scrollTop = 0; });
+    el.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => { billFilter = b.dataset.bf; renderBills(el).catch(() => {}); });
+    el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { billYearBy = b.dataset.by; renderBills(el).catch(() => {}); });
+    el.querySelectorAll('[data-mm]').forEach(b => b.onclick = () => { const [y, m] = (billMonth || new Date().toISOString().slice(0, 7)).split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + Number(b.dataset.mm), 1)); billMonth = d.toISOString().slice(0, 7); billSel = null; renderBills(el).catch(() => {}); });
+    el.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { billSel = b.dataset.cd; renderBills(el).catch(() => {}); });
+    el.querySelector('[data-bref]').onclick = async () => { try { const x = await C.api('/api/finance/bills/refresh', { method: 'POST', body: {} }); C.toast(`${x.found} repeat payments found`); await renderBills(el); } catch (e) { C.toast(e.message, true); } };
 }
+function billsUpcomingHTML(r, cur) {
+    const max = Math.max(1, ...r.months.map(m => m.total));
+    const cats = [...new Set(r.upcoming.map(x => x.category).filter(Boolean))];
+    const list = r.upcoming.filter(x => !billFilter || x.category === billFilter);
+    // Group by week: this week (to Sunday), next week, then the rest of each month.
+    const dOf = d => new Date(`${d}T12:00:00Z`); const today = dOf(r.day); const sun = new Date(today); sun.setUTCDate(today.getUTCDate() + ((7 - today.getUTCDay()) % 7));
+    const nextSun = new Date(sun); nextSun.setUTCDate(sun.getUTCDate() + 7);
+    const group = x => { const d = dOf(x.date); return d <= sun ? 'This week' : d <= nextSun ? 'Next week' : `${d.getUTCMonth() === today.getUTCMonth() ? 'Later in ' : ''}${MON_L[d.getUTCMonth()]}`; };
+    const groups = []; for (const x of list) { const g = group(x); let last = groups[groups.length - 1]; if (!last || last.name !== g) groups.push(last = { name: g, items: [] }); last.items.push(x); }
+    const payday = r.payday ? `${new Date(`${r.payday}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : null;
+    const row = x => `<button class="fin-billrow" data-bill="${x.id}">${billIcon(x)}<span class="t"><span class="n">${C.esc(x.name)}${x.latest ? ' <span class="tag flare">price up</span>' : ''}${x.notice ? ' <span class="tag kelp">from a notice</span>' : ''}</span><span class="muted small">${C.esc(fmtDay(x.date))}${x.accountName ? ` · ${C.esc(x.accountName)}` : ''}${x.varies ? ' · varies' : ''}</span></span><span class="a">${x.varies && !x.latest ? `${C.esc(money(x.min, cur, { whole: true }))}–${C.esc(money(x.max, cur, { whole: true }).replace(/^[^0-9]+/, ''))}` : C.esc(money(x.amount, cur))}${x.latest ? `<small class="fin-down">was ${C.esc(money(x.was, cur, { whole: true }))}</small>` : ''}</span></button>`;
+    return `<div class="fin-card fin-bhero">
+        <div class="muted small">Still to go before payday${payday ? ` (${C.esc(payday)})` : ''}</div>
+        <div class="fin-big">${C.esc(money(r.before, cur, { whole: true }))}${r.before ? '' : ' <small>nothing left this period</small>'}</div>
+        <div class="fin-sens"><span>${C.esc(MON_L[Number(r.thisMonth.month.slice(5)) - 1])}: <b>${C.esc(money(r.thisMonth.total, cur, { whole: true }))}</b> in ${r.thisMonth.count} bill${r.thisMonth.count === 1 ? '' : 's'}</span><span>Next 60 days: <b>${C.esc(money(r.next60, cur, { whole: true }))}</b></span></div>
+        <div class="fin-months">${r.months.map((m, i) => `<div class="${i === 0 ? 'now' : ''}" title="${C.esc(money(m.total, cur))}${m.note ? ` · ${C.esc(m.note)}` : ''}"><b>${C.esc(money(m.total, cur, { whole: true }))}</b><i style="height:${Math.max(4, Math.round((m.total / max) * 60))}px"></i>${MON_L[Number(m.month.slice(5)) - 1].slice(0, 3)}</div>`).join('')}</div>
+        ${r.months.filter(m => m.note).length ? `<div class="muted small" style="margin-top:6px">${r.months.filter(m => m.note).map(m => `${MON_L[Number(m.month.slice(5)) - 1].slice(0, 3)}: ${C.esc(m.note)}`).join(' · ')}.</div>` : ''}
+      </div>
+      ${r.shortfalls.map(x => `<div class="fin-over">${C.icon('zap')}<div><b>${C.esc(x.accountName)} may be ${C.esc(money(x.short, cur, { whole: true }))} short on ${C.esc(fmtDay(x.date))}</b> when ${C.esc(x.bill)} goes out. Move money in before then.</div></div>`).join('')}
+      ${cats.length > 1 ? `<div class="fin-chips"><button class="fin-chip ${billFilter ? '' : 'on'}" data-bf="">All ${r.upcoming.length}</button>${cats.map(c => `<button class="fin-chip ${billFilter === c ? 'on' : ''}" data-bf="${C.esc(c)}">${C.esc(catOf(c).title)} ${r.upcoming.filter(x => x.category === c).length}</button>`).join('')}</div>` : ''}
+      ${groups.length ? `<div class="fin-card fin-billlist">${groups.map(g => `<div class="fin-wk">${C.esc(g.name)}</div>${g.items.map(row).join('')}`).join('')}</div>` : `<div class="fin-empty">${C.icon('clock')}<h3>No bills found yet</h3><p class="muted">Bills are found from payments that repeat (monthly, weekly, yearly), and from bill emails. They show up once there are three of the same.</p></div>`}
+      ${r.paid.length ? `<details class="fin-card fin-paid"><summary>Paid this pay period · ${r.paid.length}</summary>${r.paid.map(x => `<button class="fin-billrow paid" data-bill="${x.id}">${billIcon(x)}<span class="t"><span class="n">${C.esc(x.name)}</span><span class="muted small">Paid around ${C.esc(fmtDay(x.date))}</span></span><span class="a">${C.esc(money(x.amount, cur))}</span></button>`).join('')}</details>` : ''}
+      ${r.ended.length ? `<details class="fin-card fin-paid"><summary>Ended · ${r.ended.length}</summary>${r.ended.map(b => `<button class="fin-billrow paid" data-bill="${b.id}">${billIcon(b)}<span class="t"><span class="n">${C.esc(b.name)}</span></span><span class="a">${C.esc(money(b.amount, cur))}</span></button>`).join('')}</details>` : ''}`;
+}
+function billsYearHTML(r, cur) {
+    const y = r.year; let list = y.bills;
+    if (billYearBy === 'subs') list = list.filter(b => b.category === 'subscriptions'); else if (billYearBy === 'up') list = list.filter(b => b.change);
+    const max = Math.max(1, ...y.bills.map(b => b.yearly));
+    return `<div class="fin-card fin-bhero"><div class="muted small">All your bills, a year</div><div class="fin-big">${C.esc(money(y.total, cur, { whole: true }))}</div>
+        <div class="fin-sens"><span>Without rent: <b>${C.esc(money(y.noRent, cur, { whole: true }))}</b></span><span>Subscriptions: <b>${C.esc(money(y.subs, cur, { whole: true }))}</b></span></div></div>
+      <div class="fin-chips">${[['big', 'Biggest first'], ['subs', 'Subscriptions'], ['up', 'Price went up']].map(([k, l]) => `<button class="fin-chip ${billYearBy === k ? 'on' : ''}" data-by="${k}">${l}</button>`).join('')}</div>
+      <div class="fin-card fin-billlist">${list.map(b => `<button class="fin-billrow" data-bill="${b.id}">${billIcon(b)}<span class="t"><span class="n">${C.esc(b.name)}${b.change ? ' <span class="tag flare">up</span>' : ''}</span><span class="fin-ybar"><i style="width:${Math.max(1, Math.round((b.yearly / max) * 100))}%"></i></span></span><span class="a">${C.esc(money(b.yearly, cur, { whole: true }))}<small class="muted">${C.esc(b.yearHow)}</small></span></button>`).join('') || '<p class="muted small" style="margin:4px 0">None here.</p>'}</div>
+      <p class="muted small" style="margin:0 4px 12px">Each bill as a year: its amount times how often it comes, a notice's own dates (council tax), a bill that varies at its recent average.</p>`;
+}
+async function billsMonthHTML(cur) {
+    const r = await C.api(`/api/finance/bills/month${billMonth ? `?month=${billMonth}` : ''}`); billMonth = r.month;
+    const [y, m] = r.month.split('-').map(Number); const first = new Date(Date.UTC(y, m - 1, 1)); const lead = (first.getUTCDay() + 6) % 7; const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells = []; for (let i = 0; i < lead; i++) cells.push('<span class="cd off"></span>');
+    for (let d = 1; d <= n; d++) {
+        const ds = `${r.month}-${String(d).padStart(2, '0')}`; const items = r.days[ds] || []; const tot = items.reduce((a, x) => a + x.amount, 0);
+        const cls = ['cd', items.length ? 'has' : '', tot >= 10000 ? 'big' : '', items.some(x => x.change) ? 'up' : '', r.paydays.includes(ds) ? 'pay' : '', billSel === ds ? 'sel' : '', ds === r.today ? 'today' : ''].filter(Boolean).join(' ');
+        cells.push(`<button class="${cls}" data-cd="${ds}" aria-label="${C.esc(fmtDay(ds))}${tot ? `: ${C.esc(money(tot, cur))}` : ''}"><span class="dn">${d}</span>${tot ? `<span class="amt">${C.esc(shortAmt(tot))}</span>` : r.paydays.includes(ds) && r.income ? `<span class="amt in">+${C.esc(shortAmt(r.income))}</span>` : ''}</button>`);
+    }
+    const sel = billSel ? (r.days[billSel] || []) : [];
+    let line = '';
+    if (r.balance && r.balance.points.length > 1) {
+        const pts = r.balance.points; const vals = pts.map(p => p.value); const lo = Math.min(0, ...vals), hi = Math.max(...vals, 1); const W = 320, H = 80;
+        const x = i => Math.round((i / (pts.length - 1)) * W); const yv = v => Math.round(H - 8 - ((v - lo) / (hi - lo || 1)) * (H - 16));
+        const li = pts.findIndex(p => p.date === r.balance.lowest.date);
+        line = `<div class="fin-card"><div class="fin-row-h"><b>${C.esc(r.balance.account)} through ${C.esc(MON_L[m - 1])}</b><span class="muted small">after bills</span></div>
+          <svg viewBox="0 0 ${W} ${H + 12}" width="100%" height="${H + 12}" class="fin-balline" role="img" aria-label="Balance after bills"><line x1="0" y1="${yv(0)}" x2="${W}" y2="${yv(0)}" class="zero"/><polyline points="${pts.map((p, i) => `${x(i)},${yv(p.value)}`).join(' ')}"/><circle cx="${x(li)}" cy="${yv(r.balance.lowest.value)}" r="3.5"/><text x="${Math.min(W - 120, x(li) + 6)}" y="${Math.max(10, yv(r.balance.lowest.value) - 6)}">lowest ${C.esc(money(r.balance.lowest.value, cur, { whole: true }))} on ${C.esc(fmtDay(r.balance.lowest.date))}</text></svg>
+          <div class="muted small">Bills and pay only, not day-to-day spending.</div></div>`;
+    }
+    return `<div class="fin-card">
+        <div class="fin-mhead"><button class="icon-btn" data-mm="-1" aria-label="Previous month">${C.icon('back')}</button><div><b>${C.esc(MON_L[m - 1])} ${y}</b><div class="muted small">${r.count} bill${r.count === 1 ? '' : 's'} · <b>${C.esc(money(r.total, cur, { whole: true }))}</b>${r.paydays.length ? ` · pay on ${r.paydays.map(p => Number(p.slice(8))).join(', ')}` : ''}</div></div><button class="icon-btn" data-mm="1" aria-label="Next month">${C.icon('chevron')}</button></div>
+        <div class="fin-cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="wd">${d}</span>`).join('')}${cells.join('')}</div>
+        <div class="fin-callegend"><span><i class="lg big"></i>£100 or more</span><span><i class="lg"></i>a bill</span><span><i class="lg pay"></i>payday</span></div>
+      </div>
+      ${billSel ? `<div class="fin-h2">${C.esc(new Date(`${billSel}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</div><div class="fin-card fin-billlist">${sel.length ? sel.map(x => `<button class="fin-billrow" data-bill="${x.id}">${billIcon(x)}<span class="t"><span class="n">${C.esc(x.name)}${x.change ? ' <span class="tag flare">price up</span>' : ''}</span><span class="muted small">${x.paid ? 'Paid' : 'Expected'}</span></span><span class="a">${C.esc(money(x.amount, cur))}</span></button>`).join('') : `<p class="muted small" style="margin:4px 0">No bills on this day.${r.paydays.includes(billSel) ? ' Payday.' : ''}</p>`}</div>` : ''}
+      ${line}`;
+}
+const shortAmt = v => (v >= 100000 ? `£${(v / 100000).toFixed(1).replace(/\.0$/, '')}k` : `£${Math.round(v / 100)}`);
+// One bill's own page.
+async function renderBill(el, id) {
+    const b = await C.api(`/api/finance/bills/${id}/detail`); const cur = S.ov.homeCurrency;
+    const max = Math.max(1, ...b.months.map(x => x.amount));
+    el.innerHTML = `<button class="text-btn fin-billback" data-bback>${C.icon('back')}Bills</button>
+      <div class="fin-bhead">${billIcon(b)}<div><h2>${C.esc(b.name)}</h2><div class="muted small">${C.esc(b.category ? catOf(b.category).title : 'Bill')}${b.ended ? ' · ended' : ''}</div></div></div>
+      <div class="fin-facts">
+        <div><span class="k">Next payment</span><span class="v">${b.next ? `${C.esc(money(b.next.amount, cur))} · ${C.esc(fmtDay(b.next.date))}` : b.ended ? 'Ended' : '–'}</span></div>
+        <div><span class="k">How often</span><span class="v">${C.esc(b.notice ? `${b.notice.length} payments from a notice` : `${CAD[b.cadence] || b.cadence}${b.day ? `, around the ${ordinal(b.day)}` : ''}`)}</span></div>
+        <div><span class="k">From</span><span class="v">${C.esc(b.accountName || '–')}</span></div>
+        <div><span class="k">A year</span><span class="v">${C.esc(money(b.yearly, cur, { whole: true }))}</span></div>
+      </div>
+      <div class="fin-card"><div class="fin-row-h"><b>Last 12 months</b>${b.change ? `<span class="tag flare">${b.change.to > b.change.from ? 'up' : 'down'} ${C.esc(money(Math.abs(b.change.to - b.change.from), cur, { whole: true }))}</span>` : ''}</div>
+        <div class="fin-bhist">${b.months.map((x, i) => `<button data-bm="${i}" title="${C.esc(money(x.amount, cur))}"><i style="height:${x.amount ? Math.max(4, Math.round((x.amount / max) * 60)) : 2}px" class="${b.change && x.month >= b.change.since.slice(0, 7) ? 'rise' : ''}"></i><span>${MON_L[Number(x.month.slice(5)) - 1].slice(0, 1)}</span></button>`).join('')}</div>
+        <div class="muted small" data-bmline>${b.change ? `${C.esc(money(b.change.from, cur))} before ${C.esc(fmtDay(b.change.since))}, ${C.esc(money(b.change.to, cur))} from then (${b.change.to > b.change.from ? '+' : ''}${Math.round(((b.change.to - b.change.from) / b.change.from) * 100)}%). ` : ''}Tap a bar for that month.</div></div>
+      <div class="fin-h2 fin-row-h"><span>Payments</span>${b.count > 3 ? `<button class="text-btn small" data-blines>All ${b.count} in Spending ›</button>` : ''}</div>
+      <div class="fin-card fin-list">${b.payments.slice(0, 3).map(p => `<div class="fin-coming"><span>${C.esc(fmtDay(p.date))}</span><b>${C.esc(money(p.amount, cur))}</b></div>`).join('') || '<p class="muted small" style="margin:0">None yet.</p>'}</div>
+      ${b.notice ? `<div class="fin-h2">From your email</div><div class="fin-card fin-list">${b.notice.map(x => `<div class="fin-coming"><span>${C.esc(fmtDay(x.date))}</span><b>${C.esc(money(x.amount, cur))}</b></div>`).join('')}</div>` : ''}
+      <div class="fin-h2">What you can do</div>
+      <div class="fin-acts2">
+        <div class="fin-act"><span>Alert me 2 days before<span class="muted small">A message the morning it is two days away</span></span><button class="fin-pill ${b.alert ? 'on' : ''}" data-balert role="switch" aria-checked="${b.alert}"><span class="k"></span>${b.alert ? 'On' : 'Off'}</button></div>
+        <button class="fin-act" data-bamt><span>Change the amount<span class="muted small">If it will not be ${C.esc(money(b.amount, cur))} next time</span></span>${C.icon('chevron')}</button>
+        <button class="fin-act" data-bask><span>Ask Finance about it<span class="muted small">In the chat</span></span>${C.icon('chevron')}</button>
+        <button class="fin-act" data-bend><span>${b.ended ? 'It is back' : 'It has ended'}<span class="muted small">${b.ended ? 'Expect it again' : 'Stop expecting it from now'}</span></span>${C.icon('chevron')}</button>
+        <button class="fin-act danger" data-bnot><span>Not a bill<span class="muted small">Never show it here</span></span>${C.icon('chevron')}</button>
+      </div>`;
+    const back = () => { billOpen = null; renderBills(el).catch(() => {}); };
+    el.querySelector('[data-bback]').onclick = back;
+    el.querySelectorAll('[data-bm]').forEach(x => x.onclick = () => { const mm = b.months[Number(x.dataset.bm)]; el.querySelector('[data-bmline]').textContent = `${MON_L[Number(mm.month.slice(5)) - 1]} ${mm.month.slice(0, 4)}: ${mm.amount ? money(mm.amount, cur) : 'no payment'}`; });
+    el.querySelector('[data-blines]')?.addEventListener('click', () => { billOpen = null; S.cat = ''; S.tag = ''; S.check = false; S.q = b.name; load('spending'); });
+    el.querySelector('[data-balert]').onclick = async () => { try { await C.api(`/api/finance/bills/${id}/alert`, { method: 'POST', body: { on: !b.alert } }); renderBill(el, id); } catch (e) { C.toast(e.message, true); } };
+    el.querySelector('[data-bamt]').onclick = async () => { const v = await ask(`Next ${b.name} amount`, 'Amount (£)', (b.amount / 100).toFixed(2)); if (v === null) return; try { await C.api(`/api/finance/bills/${id}`, { method: 'POST', body: { amount: toMinor(v) } }); C.toast('Saved'); renderBill(el, id); } catch (e) { C.toast(e.message, true); } };
+    el.querySelector('[data-bask]').onclick = () => openChatSheet(`About my ${b.name} bill (${money(b.amount, cur)} ${CAD[b.cadence] ? CAD[b.cadence].toLowerCase() : ''}): `);
+    el.querySelector('[data-bend]').onclick = async () => { try { await C.api(`/api/finance/bills/${id}`, { method: 'POST', body: { hidden: b.ended ? 0 : 2 } }); C.toast(b.ended ? 'Expected again' : 'Marked as ended'); renderBill(el, id); } catch (e) { C.toast(e.message, true); } };
+    el.querySelector('[data-bnot]').onclick = async () => { if (!(await C.confirmDialog({ title: `${b.name} is not a bill?`, text: 'It stops showing in Bills and in what is due. Its payments stay in Spending.', action: 'Not a bill' }))) return; try { await C.api(`/api/finance/bills/${id}`, { method: 'POST', body: { hidden: true } }); back(); } catch (e) { C.toast(e.message, true); } };
+}
+const ordinal = n => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
 
 // ---------- limits ----------
 async function renderLimits(el) {
@@ -431,8 +552,10 @@ function wireSheet(el) {
 
 // ---------- chat ----------
 let chatPoll = null;
-const CHAT_STARTERS = ['What if I go out tonight?', 'How am I doing this pay period?', 'Where could I cut back?', 'Plan a weekend away', 'What did nights out cost last month?'];
-const CHAT_QUICK = ['What if I…', 'Where could I cut back?', 'Make that a plan', 'How am I doing?'];
+// Speech to text where the browser has it (Safari and Chrome); the keyboard's own dictation works everywhere.
+const SpeechRec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
+const CHAT_STARTERS = ['Help me label my spending', 'What if I go out tonight?', 'How am I doing this pay period?', 'Where could I cut back?', 'Plan a weekend away', 'What did nights out cost last month?'];
+const CHAT_QUICK = ['Help me label', 'What if I…', 'Where could I cut back?', 'Make that a plan', 'How am I doing?'];
 const chatTime = at => { const d = new Date(at); const today = new Date().toDateString() === d.toDateString(); return today ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
 async function renderChat(el) {
     clearTimeout(chatPoll);
@@ -443,9 +566,19 @@ async function renderChat(el) {
     el.innerHTML = `<div class="fin-chat">${r.messages.length ? r.messages.map((m, i, all) => m.role === 'system' ? `<div class="fin-sys">${C.esc(m.text)}</div>` : `<div class="fin-bub ${m.role === 'me' ? 'me' : 'pl'}">${C.esc(m.text).replace(/\n/g, '<br>')}</div>${m.plan ? card(m) : ''}${all[i + 1]?.role !== m.role && m.at ? `<div class="fin-when ${m.role === 'me' ? 'me' : ''}">${m.role === 'me' ? '' : 'Finance · '}${C.esc(chatTime(m.at))}</div>` : ''}`).join('') : `<div class="fin-empty">${C.icon('claude')}<h3>Ask about your money</h3><p class="muted">Answers come from your own figures; a plan is only saved when you confirm it.</p><div class="fin-starters">${CHAT_STARTERS.map(s => `<button class="fin-starter" data-start="${C.esc(s)}">${C.esc(s)}</button>`).join('')}</div></div>`}
       ${r.pending ? `<div class="fin-bub pl typing" aria-label="Working it out">${C.icon('claude')}<span class="dots"><i></i><i></i><i></i></span><span class="muted small">Working it out from your figures</span></div>` : ''}${r.failed ? `<div class="fin-sys">${C.esc(r.failed)}</div>` : ''}</div>
       ${r.messages.length && !r.pending ? `<div class="fin-quick">${CHAT_QUICK.map(s => `<button class="fin-idea" data-start="${C.esc(s)}">${C.esc(s)}</button>`).join('')}</div>` : ''}
-      <form class="fin-input" id="fin-chat-f"><input name="t" placeholder="Ask, or tell it a plan…" autocomplete="off" ${r.pending ? 'disabled' : ''}><button class="icon-btn" ${r.pending ? 'disabled' : ''} aria-label="Send">${C.icon('send')}</button></form>
+      <form class="fin-input" id="fin-chat-f"><input name="t" placeholder="Ask, tell it about a day, or a plan…" autocomplete="off" ${r.pending ? 'disabled' : ''}>${SpeechRec ? `<button type="button" class="icon-btn fin-mic" data-mic aria-label="Speak" ${r.pending ? 'disabled' : ''}>${C.icon('mic')}</button>` : ''}<button class="icon-btn" ${r.pending ? 'disabled' : ''} aria-label="Send">${C.icon('send')}</button></form>
       ${r.messages.length ? '<button class="text-btn fin-clear" data-cclear>Clear the chat</button>' : ''}`;
     const f = el.querySelector('#fin-chat-f');
+    const mic = el.querySelector('[data-mic]');
+    if (mic) mic.onclick = () => {
+        if (mic._rec) { mic._rec.stop(); return; }
+        const rec = new SpeechRec(); rec.lang = 'en-GB'; rec.interimResults = true; rec.continuous = false; mic._rec = rec; mic.classList.add('on');
+        const before = f.t.value ? `${f.t.value} ` : '';
+        rec.onresult = e => { f.t.value = before + [...e.results].map(x => x[0].transcript).join(''); };
+        rec.onend = () => { mic._rec = null; mic.classList.remove('on'); f.t.focus(); };
+        rec.onerror = e => { if (e.error !== 'aborted' && e.error !== 'no-speech') C.toast(e.error === 'not-allowed' ? 'Allow the microphone for this site to speak to Finance.' : `Speech: ${e.error}`, true); };
+        try { rec.start(); } catch { mic._rec = null; mic.classList.remove('on'); }
+    };
     el.querySelectorAll('[data-start]').forEach(b => b.onclick = () => { f.t.value = b.dataset.start.replace(/…$/, ' '); f.t.focus(); f.t.setSelectionRange(f.t.value.length, f.t.value.length); });
     f.onsubmit = async e => { e.preventDefault(); const t = f.t.value.trim(); if (!t) return; f.t.disabled = true; try { await C.api('/api/finance/chat', { method: 'POST', body: { text: t } }); } catch (err) { C.toast(err.message, true); } renderChat(el).catch(() => {}); };
     el.querySelectorAll('[data-cconf]').forEach(b => b.onclick = async () => { try { await C.api(`/api/finance/chat/${b.dataset.cconf}/confirm`, { method: 'POST', body: {} }); C.toast('Plan saved'); renderChat(el); } catch (e) { C.toast(e.message, true); } });
@@ -523,7 +656,7 @@ async function renderToday(el) {
     const parts = donutParts(part.list.map(x => ({ key: x.category || '', value: x.spent, category: x.category })), x => catOf(x.key || null).title);
     const dSub = todaySpan === 'week' ? 'last 7 days' : `since ${fmtDay(t.periodStart)}`;
     el.innerHTML = `
-      <div class="fin-day">${C.esc(longDay(t.day))}${pay ? ` · payday ${C.esc(t.payday === t.day ? 'today' : pay)}` : ''}</div>
+      <div class="fin-dayline">${C.esc(longDay(t.day))}${pay ? ` · payday ${C.esc(t.payday === t.day ? 'today' : pay)}` : ''}</div>
       ${t.over ? `<div class="fin-over">${C.icon('info')}<div><b>${C.esc(money(t.over, cur, { whole: true }))} over</b> for this pay period, after your saving and plans.${t.above.length ? ` More than usual so far: ${t.above.map(a => `${C.esc(catOf(a.category).title.toLowerCase())} ${C.esc(money(a.spent, cur, { whole: true }))} (usually about ${C.esc(money(a.usual, cur, { whole: true }))} by now)`).join(', ')}.` : ''}</div></div>` : ''}
       <div class="fin-card fin-tday">
         <div class="muted small">Spent today</div>

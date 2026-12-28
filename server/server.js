@@ -942,6 +942,10 @@ async function handle(req, res) {
             if (rest === 'agent/describe' && method === 'POST') return send(res, 200, await finance.startDescribe());
             if (rest === 'categories' && method === 'POST') return send(res, 201, finance.addCategory(await body()));
             if ((fm = rest.match(/^categories\/(c-[a-z0-9-]{1,45})\/delete$/)) && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm removing the category.' }); return send(res, 200, finance.removeCategory(fm[1])); }
+            if (rest === 'bills/page' && method === 'GET') return send(res, 200, finance.billsPage());
+            if (rest === 'bills/month' && method === 'GET') return send(res, 200, finance.billsMonth(q.month));
+            if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/detail$/)) && method === 'GET') return send(res, 200, finance.billDetail(fm[1]));
+            if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/alert$/)) && method === 'POST') return send(res, 200, finance.setBillAlert(fm[1], !!(await body()).on));
             if (rest === 'today' && method === 'GET') return send(res, 200, finance.todayView(q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : undefined));
             if (rest === 'agent/prices' && method === 'POST') return send(res, 200, await finance.startPrices());
             if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})\/price$/)) && method === 'POST') return send(res, 200, finance.setHoldingPrice(fm[1], await body()));
