@@ -40,6 +40,14 @@ let shellsMod = null, agentsMod = null, versionOf = () => '';
 export function setup({ shells, agents, version }) { shellsMod = shells; agentsMod = agents; if (version) versionOf = version; }
 
 const runsAsRoot = svc => !svc || !svc.runAs || svc.runAs === 'root';
+// A shell counts as root if it runs as root, or if it is an agent-user shell holding a standing root grant ("Allow for
+// 30 minutes"): anything typed into it may run `elevate …` and go straight through. So typing into it, attaching a
+// terminal or messaging its agent needs approve + root, like a root shell. One check for every shell function.
+export function shellActsAsRoot(shell) {
+    const name = String(shell || ''); const meta = shellsMod?.shellMeta(name);
+    if ((meta?.runAs || 'root') !== 'agent') return true;
+    return (elevate.grantUntil(name) || 0) > Date.now();
+}
 // Who holds a port: root (or unknown, which counts as root) unless the process's real uid is someone else.
 // The kernel records who owns each listening socket (/proc/net/tcp, uid column): no ss, no ptrace needed.
 function portUids(port) {
@@ -121,11 +129,11 @@ async function builtins() {
                 if (shellsMod.shellMeta(name)?.runAs !== 'agent') { try { await shellsMod.kill(name); } catch { /* gone */ } throw fnError(500, 'failed', 'The shell did not start as the agent user, so it was closed.'); }
                 return { toast: `Shell ${name} started`, open: `shell/${name}` };
             } },
-        { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent', inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
+        { id: 'shell.send', title: 'Send to a shell', icon: 'text.cursor', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => shellActsAsRoot(shell), inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' }), I('text', 'Text', 'text', { maxLength: 8000 })],
             run: async ({ shell, text }) => { if (!shellsMod) throw fnError(503, 'busy', 'Shells are not ready yet.'); await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: `Sent to ${shell}` }; } },
         // A terminal in the app: the call (signed like shell.send: confirm for an agent-user shell, approve + root for a
         // root one) returns a one-time ticket; /ws/app/v1/shell/<name> opens with it (server.js appTerminal).
-        { id: 'shell.attach', title: 'Open a terminal', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+        { id: 'shell.attach', title: 'Open a terminal', icon: 'terminal', source: 'box', scope: 'act.confirm', result: 'open', rootFor: async ({ shell }) => shellActsAsRoot(shell),
             inputs: [I('shell', 'Shell', 'enum', { dynamic: 'shell.list' })],
             run: async ({ shell }, device) => { const t = issueTicket(device.id, shell); return { open: `shell/${shell}`, data: { ticket: t.ticket, expires: t.exp, socket: `/ws/app/v1/shell/${encodeURIComponent(shell)}` } }; } },
         // Tasks (doc 11): an agent in a throwaway folder until it has the result.
@@ -144,10 +152,10 @@ async function builtins() {
         { id: 'task.stop', title: 'Stop a task', icon: 'stop.circle', source: 'box', scope: 'act', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.stop(id); return { toast: 'Stopped' }; } },
         { id: 'task.delete', title: 'Delete a task and its files', icon: 'trash', source: 'box', scope: 'act.confirm', destructive: true, confirm: 'Delete this task, its folder, servers and links?', result: 'toast', inputs: [I('id', 'Task', 'string', { maxLength: 20 })], run: async ({ id }) => { await tasks.remove(id); return { toast: 'Deleted' }; } },
         // Agent chat: type a message, or answer the agent's prompt; confirm for an agent-user shell, approve + root for a root one.
-        { id: 'chat.send', title: 'Message an agent', icon: 'bubble.left', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+        { id: 'chat.send', title: 'Message an agent', icon: 'bubble.left', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => shellActsAsRoot(shell),
             inputs: [I('shell', 'Agent', 'enum', { dynamic: 'shell.list' }), I('text', 'Message', 'text', { maxLength: 8000 })],
             run: async ({ shell, text }) => { await shellsMod.tmux('send-keys', '-t', `${shell}:`, '-l', String(text)); await shellsMod.tmux('send-keys', '-t', `${shell}:`, 'Enter'); return { toast: 'Sent' }; } },
-        { id: 'chat.key', title: 'Answer an agent\'s prompt', icon: 'checkmark.bubble', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => (shellsMod?.shellMeta(String(shell))?.runAs || 'root') !== 'agent',
+        { id: 'chat.key', title: 'Answer an agent\'s prompt', icon: 'checkmark.bubble', source: 'box', scope: 'act.confirm', result: 'toast', rootFor: async ({ shell }) => shellActsAsRoot(shell),
             inputs: [I('shell', 'Agent', 'enum', { dynamic: 'shell.list' }), I('key', 'Answer', 'enum', { options: Object.keys(chat.KEYS).map(k => ({ value: k, label: k })) })],
             run: async ({ shell, key }) => { await shellsMod.tmux('send-keys', '-t', `${shell}:`, chat.KEYS[key]); return { toast: key === 'esc' ? 'Cancelled' : `Answered ${key}` }; } },
         { id: 'tunnel.open', title: 'Open a public tunnel', icon: 'globe', source: 'box', scope: 'act.confirm', confirm: 'Open this port to the internet?', result: 'toast', rootFor: async ({ port }) => portIsRoot(port), inputs: [I('port', 'Port', 'integer', { min: 1, max: 65535 })],

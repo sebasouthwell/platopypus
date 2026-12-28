@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus — Vault and apps (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. Everything inside .phone uses the real app styles; names and values are made up. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1300px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 860px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden; background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 20px 16px 90px; }
+  .pill-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; height: 62px; border-radius: 31px; background: rgba(20,30,48,.92); border: 1px solid var(--rail); display: flex; justify-content: space-around; align-items: center; }
+  .pill-bar span { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--mist); padding: 6px 8px; border-radius: 22px; }
+  .pill-bar span.on { color: var(--brass); background: rgba(240,184,64,.12); }
+  .pill-bar svg.i { width: 22px; height: 22px; }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .top h1 { font-size: 28px; font-weight: 700; }
+  .back { color: var(--brass); font-size: 14px; display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .back svg.i { width: 18px; height: 18px; }
+  .need { background: rgba(240,184,64,.09); border: 1px solid rgba(240,184,64,.32); border-radius: 16px; padding: 12px 13px; margin-bottom: 12px; }
+  .need h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+  .need h3 svg.i { width: 16px; height: 16px; color: var(--brass); }
+  .need .r { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(240,184,64,.18); font-size: 13.5px; }
+  .need .r:first-of-type { border-top: 0; }
+  .need .r span.t { flex: 1; }
+  .need .r .muted { font-size: 12px; }
+  .mini { font-size: 12.5px; padding: 6px 10px; border-radius: 9px; background: var(--hull-2); color: var(--foam); font-weight: 500; white-space: nowrap; }
+  .mini.y { background: var(--brass); color: var(--brass-ink); }
+  .sec { font-size: 12.5px; color: var(--mist); margin: 14px 4px 6px; display: flex; justify-content: space-between; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 2px 12px; }
+  .vr { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(38,54,80,.6); }
+  .vr:last-child { border-bottom: 0; }
+  .vr .t { font-size: 14.5px; font-weight: 500; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .vr .s { font-size: 11.5px; color: var(--mist); margin-top: 3px; font-family: var(--mono); }
+  .apps { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+  .app { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 7px 2px 3px; border-radius: 999px; background: var(--sea-2); border: 1px solid var(--rail); color: var(--foam); }
+  .app i { width: 16px; height: 16px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; }
+  .app i svg.i { width: 11px; height: 11px; }
+  .a-fin i { background: rgba(63,211,154,.2); color: var(--kelp); }
+  .a-job i { background: rgba(111,177,240,.2); color: var(--dock); }
+  .a-alert i { background: rgba(240,184,64,.2); color: var(--brass); }
+  .a-dom i { background: rgba(244,106,92,.18); color: var(--flare); }
+  .a-bak i { background: rgba(179,140,255,.2); color: #B38CFF; }
+  .a-proj i { background: var(--hull-2); color: var(--mist); }
+  .lock { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(63,211,154,.14); color: var(--kelp); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 120px; background: var(--hull); border-top-left-radius: 24px; border-top-right-radius: 24px; border: 1px solid var(--rail); padding: 18px 16px; box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
+  .dim { position: absolute; inset: 0; background: rgba(5,9,18,.55); }
+  .sheet h2 { margin: 0 0 4px; font-size: 19px; }
+  .sheet .sub { color: var(--mist); font-size: 13px; margin-bottom: 12px; }
+  .used { border: 1px solid var(--rail); border-radius: 14px; margin-bottom: 12px; }
+  .used .u { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-top: 1px solid rgba(38,54,80,.6); font-size: 13.5px; }
+  .used .u:first-child { border-top: 0; }
+  .used .u .m { font-size: 12px; color: var(--mist); }
+  .used .u i { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
+  .used .u i svg.i { width: 16px; height: 16px; }
+  .menu2 { display: grid; gap: 6px; }
+  .menu2 span { display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-radius: 12px; background: var(--sea-2); font-size: 14px; }
+  .menu2 span svg.i { width: 18px; height: 18px; color: var(--mist); }
+  .menu2 span.d { color: var(--flare); } .menu2 span.d svg.i { color: var(--flare); }
+  .field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--mist); margin-bottom: 10px; }
+  .field .in { background: var(--sea-2); border: 1px solid var(--rail); border-radius: 10px; padding: 10px; color: var(--foam); font-size: 14px; }
+  .field .in.mono { font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+  .scope { display: flex; gap: 6px; margin-bottom: 10px; }
+  .scope span { flex: 1; text-align: center; font-size: 12.5px; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--rail); color: var(--mist); }
+  .scope span.on { border-color: rgba(63,211,154,.5); background: rgba(63,211,154,.1); color: var(--kelp); font-weight: 600; }
+  .note { font-size: 12px; color: var(--mist); line-height: 1.4; margin-bottom: 12px; }
+  .prim { display: block; text-align: center; padding: 13px; border-radius: 12px; background: var(--brass); color: var(--brass-ink); font-weight: 600; font-size: 15px; }
+  .src { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 12px 13px; margin-bottom: 10px; }
+  .src .h { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .src p { font-size: 12.5px; color: var(--mist); margin: 6px 0 8px; }
+  .keyrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--sea-2); font-size: 13px; margin-bottom: 6px; }
+  .keyrow svg.i { width: 16px; height: 16px; color: var(--kelp); }
+  .keyrow .muted { font-size: 11.5px; }
+  .keyrow .go { margin-left: auto; color: var(--brass); font-size: 12.5px; }
+</style></head>
+<body>
+<div class="intro"><h1>Vault and apps — design mockup</h1>
+Every key an app needs lives in the Vault, and the two know about each other. An app's “Connect” opens the Vault with the right
+form filled in, and comes back when you save. Each credential shows which apps use it, with buttons to go there. Keys
+only an app needs get a new scope, <b>App only</b>: PlatOpypus uses them for that app, and they never go into a shell or
+reach an agent. Names and values are made up.</div>
+<div class="deck">
+
+  <!-- 1. Vault list -->
+  <div class="figure"><div class="phone"><div class="scroll">
+    <div class="back"><svg class="i"><use href="/sprite.svg#i-back"/></svg>More</div>
+    <div class="top"><h1>Vault</h1><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-plus"/></svg></span></div>
+    <div class="need"><h3><svg class="i"><use href="/sprite.svg#i-key"/></svg>Apps waiting for a key</h3>
+      <div class="r"><span class="app a-fin"><i><svg class="i"><use href="/sprite.svg#i-activity"/></svg></i>Finance</span><span class="t">Starling token<div class="muted">to read your Starling account</div></span><span class="mini y">Add</span></div>
+      <div class="r"><span class="app a-job"><i><svg class="i"><use href="/sprite.svg#i-briefcase"/></svg></i>Job Hunt</span><span class="t">Adzuna key<div class="muted">optional · more job sites</div></span><span class="mini">Add</span></div>
+    </div>
+    <div class="sec"><span>Apps · only PlatOpypus uses these</span></div>
+    <div class="card">
+      <div class="vr"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Trading 212 <span class="lock">app only</span></div><div class="s">key · secret</div><div class="apps"><span class="app a-fin"><i><svg class="i"><use href="/sprite.svg#i-activity"/></svg></i>Finance · Invest</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+      <div class="vr"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Google service account <span class="lock">app only</span></div><div class="s">bank feed sheet</div><div class="apps"><span class="app a-fin"><i><svg class="i"><use href="/sprite.svg#i-activity"/></svg></i>Finance · Accounts</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+      <div class="vr"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Reed <span class="lock">app only</span></div><div class="s">api key</div><div class="apps"><span class="app a-job"><i><svg class="i"><use href="/sprite.svg#i-briefcase"/></svg></i>Job Hunt</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+    </div>
+    <div class="sec"><span>General · any folder, on request</span></div>
+    <div class="card">
+      <div class="vr"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Telegram bot</div><div class="s">TELEGRAM_BOT_TOKEN · TELEGRAM_CHAT_ID</div><div class="apps"><span class="app a-alert"><i><svg class="i"><use href="/sprite.svg#i-bell"/></svg></i>Alerts</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+      <div class="vr"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Cloudflare</div><div class="s">CLOUDFLARE_API_TOKEN</div><div class="apps"><span class="app a-dom"><i><svg class="i"><use href="/sprite.svg#i-globe"/></svg></i>Share on your domain</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+      <div class="vr"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Backup bucket</div><div class="s">BACKUP_ACCESS_KEY · …</div><div class="apps"><span class="app a-bak"><i><svg class="i"><use href="/sprite.svg#i-cloud-up"/></svg></i>Backups</span><span class="app a-proj"><i><svg class="i"><use href="/sprite.svg#i-folder"/></svg></i>2 projects</span></div></div><svg class="i chev"><use href="/sprite.svg#i-more_h"/></svg></div>
+    </div>
+  </div><div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span class="on"><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div></div>
+  <div class="cap"><b>Vault.</b> Apps that need a key are at the top, each with Add (it opens the right form). Every
+  credential shows small app badges for who uses it; App-only keys have their own section and a green “app only” tag.
+  A general key used by Alerts or Backups says so too, and projects that read it are counted.</div></div>
+
+  <!-- 2. Credential detail -->
+  <div class="figure"><div class="phone"><div class="scroll">
+    <div class="back"><svg class="i"><use href="/sprite.svg#i-back"/></svg>More</div>
+    <div class="top"><h1>Vault</h1></div>
+    <div class="card"><div class="vr"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-key"/></svg></span><div><div class="t">Starling token</div></div></div></div>
+  </div><div class="dim"></div><div class="sheet">
+    <h2>Starling token</h2><div class="sub">Starling Bank · personal token · <b style="color:var(--kelp)">app only: Finance</b> (never in a shell or an agent's reach)</div>
+    <div class="used">
+      <div class="u"><i style="background:rgba(63,211,154,.2);color:var(--kelp)"><svg class="i"><use href="/sprite.svg#i-activity"/></svg></i><div>Finance · Accounts<div class="m">Live · last read 2 min ago · 41 of 1000 calls today</div></div><span class="mini y">Open</span></div>
+      <div class="u"><i style="background:rgba(63,211,154,.2);color:var(--kelp)"><svg class="i"><use href="/sprite.svg#i-refresh"/></svg></i><div>Check it works<div class="m">reads your accounts once</div></div><span class="mini">Check</span></div>
+    </div>
+    <div class="menu2">
+      <span><svg class="i"><use href="/sprite.svg#i-edit"/></svg>Replace the token</span>
+      <span><svg class="i"><use href="/sprite.svg#i-history"/></svg>When it was used (audit)</span>
+      <span class="d"><svg class="i"><use href="/sprite.svg#i-trash"/></svg>Delete (Finance stops reading Starling)</span>
+    </div>
+  </div></div>
+  <div class="cap"><b>A credential.</b> “Used by” lists each place that uses it, with a button straight there and a
+  live line from that app (last read, calls today). Check runs the app's own test. Delete says what will stop. App-only
+  keys have no Reveal: nobody needs to read them back, and a new one is a Replace.</div></div>
+
+  <!-- 3. From an app to the Vault and back -->
+  <div class="figure"><div class="phone"><div class="scroll">
+    <div class="back"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps</div>
+    <div class="top"><h1>Finance</h1></div>
+    <div class="src"><div class="h">Starling Bank <span class="tag dim">needs a key</span></div><p>Live payments. Make a read-only personal token in Starling's portal.</p><span class="mini y">Add the key in the Vault</span></div>
+  </div><div class="dim"></div><div class="sheet">
+    <h2>New: Starling Bank</h2><div class="sub">Personal access token · asked for by <b style="color:var(--kelp)">Finance</b></div>
+    <div class="field">Name<div class="in">Starling token</div></div>
+    <div class="field">Token<div class="in mono">••••••••••••••••••••••</div></div>
+    <div class="field">Webhook public key (optional, for live updates)<div class="in mono">MIIBIjANBgkqhkiG9w0BAQEF…</div></div>
+    <div class="field">Who can use it</div>
+    <div class="scope"><span class="on">App only: Finance</span><span>General</span><span>Projects</span></div>
+    <div class="note">App only: PlatOpypus reads it for Finance; it is never put into a shell, so no agent can see it. You can change this later.</div>
+    <span class="prim">Save and go back to Finance</span>
+  </div></div>
+  <div class="cap"><b>From an app.</b> “Add the key in the Vault” opens the Vault's own form, already set to the right
+  service and fields, with the scope set to App only for that app and a line saying who asked. Saving goes back to the
+  app, which checks the key straight away.</div></div>
+
+  <!-- 4. An app's keys -->
+  <div class="figure"><div class="phone"><div class="scroll">
+    <div class="back"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps</div>
+    <div class="top"><h1>Job Hunt</h1></div>
+    <div class="src"><div class="h">Job sites</div><p>Remotive and Arbeitnow need no key. The others use keys from the Vault.</p>
+      <div class="keyrow"><svg class="i"><use href="/sprite.svg#i-check"/></svg><span>Reed<div class="muted">app only · used 3 h ago</div></span><span class="go">Vault ›</span></div>
+      <div class="keyrow"><svg class="i" style="color:var(--dim)"><use href="/sprite.svg#i-key"/></svg><span>Adzuna<div class="muted">not set · optional</div></span><span class="go">Add ›</span></div>
+      <div class="keyrow"><svg class="i" style="color:var(--dim)"><use href="/sprite.svg#i-key"/></svg><span>Jooble<div class="muted">not set · optional</div></span><span class="go">Add ›</span></div>
+    </div>
+    <div class="src"><div class="h">The same in every app</div><p>Finance (banks, sheet, investments), Job Hunt (job sites), Research (paper sources), Alerts (Telegram), Backups (storage), Share on your domain (Cloudflare): each lists its keys with where they live, and Add or Vault › to get there.</p></div>
+  </div><div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div></div>
+  <div class="cap"><b>An app's keys.</b> Each app shows the keys it can use, whether they are set, and when they were last
+  used, with Add or Vault › going to the right place. One registry in PlatOpypus says which parts use which keys,
+  so the Vault and the apps always agree.</div></div>
+
+</div></body></html>

@@ -72,10 +72,20 @@ const SOURCES = {
     reed: { title: 'Reed (UK)', keys: ['REED_API_KEY'], signup: 'https://www.reed.co.uk/developers' },
     jooble: { title: 'Jooble', keys: ['JOOBLE_API_KEY'], signup: 'https://jooble.org/api/about' },
 };
-async function keyValues() { try { return await vault.envFor(ROOT, { project: 'none' }); } catch { return {}; } }
+// Keys live in the Vault, "App only" for Job Hunt by default (2.44); a key shared with projects (or a general one)
+// still works. Keys saved as General by older versions move to App only once.
+let keysMoved = false;
+function moveKeys() {
+    if (keysMoved) return; keysMoved = true;
+    try { for (const it of vault.list()) if (it.scope === 'general' && /Job Hunt/.test(it.notes || '') && SOURCES[it.provider]?.keys.length) vault.update(it.id, { scope: 'app', apps: ['jobs'] }); } catch { /* vault locked */ }
+}
+async function keyValues() { moveKeys(); let env = {}; try { env = await vault.envFor(ROOT, { project: 'none' }); } catch { /* none */ } try { Object.assign(env, vault.envForApp('jobs')); } catch { /* none */ } return env; }
 function keyStatus() {
-    let names = new Set(); try { for (const it of vault.list()) for (const f of it.fields || []) if (f.env && !f.missing) names.add(f.env); } catch { /* vault locked or empty */ }
-    return Object.fromEntries(Object.entries(SOURCES).map(([k, s]) => [k, { title: s.title, needs: s.keys, signup: s.signup || null, ready: s.keys.every(n => names.has(n)) }]));
+    moveKeys();
+    let names = new Set(); try { for (const it of vault.list()) if (it.scope === 'general' || (it.apps || []).includes('jobs')) for (const f of it.fields || []) if (f.env && !f.missing) names.add(f.env); } catch { /* vault locked or empty */ }
+    let items = []; try { items = vault.list(); } catch { /* locked */ }
+    const entryFor = s => items.find(it => (it.scope === 'general' || (it.apps || []).includes('jobs')) && it.fields.some(f => !f.missing && s.keys.includes(f.env)));
+    return Object.fromEntries(Object.entries(SOURCES).map(([k, s]) => { const e = s.keys.length ? entryFor(s) : null; return [k, { title: s.title, needs: s.keys, signup: s.signup || null, ready: s.keys.every(n => names.has(n)), vaultId: e?.id || null, shared: !!e && e.scope !== 'app' }]; }));
 }
 export const sources = () => keyStatus();
 
@@ -895,8 +905,9 @@ export function setKey(source, values) {
     const items = vault.list();
     for (const env of s.keys) {
         const v = String(values?.[env] ?? '').trim(); if (!v) continue;
-        for (const it of items) if (it.scope === 'general' && it.fields.some(f => f.env === env && !f.missing)) vault.remove(it.id);
-        vault.create({ name: env.toLowerCase().replace(/_/g, ' '), provider: source, envName: env, value: v, scope: 'general', notes: 'Job Hunt' });
+        for (const it of items) if ((it.scope === 'general' || (it.apps || []).includes('jobs')) && it.fields.some(f => f.env === env && !f.missing)) vault.remove(it.id);
+        const c = vault.create({ name: env.toLowerCase().replace(/_/g, ' '), provider: source, envName: env, value: v, scope: 'app', apps: ['jobs'], notes: 'Job Hunt' });
+        void c;
     }
     log({ kind: 'settings', by: 'phone', what: `Key saved for ${s.title}` }); return keyStatus();
 }

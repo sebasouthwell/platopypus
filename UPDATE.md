@@ -1325,6 +1325,35 @@ phone's Update button. Mechanism:
   on the test box and adds about 10 MB to the server. Also fixed: Finance changes now reach the phone app's `finance`
   surfaces (the hook called a name that did not exist). README lists Finance and Shortcuts.
 
+- **2.44.0**: Finance agents locked down, keys for apps in the Vault, and Finance's Today, Investments and chat.
+  **Finance agents** no longer start with permissions bypassed: built-in tools are switched off (`--tools ''`), only
+  the job's own finance tools load (`--strict-mcp-config`), and in print mode anything not allowed is refused. The
+  server also checks every finance tool call against the job (`JOB_TOOLS`): the email job can only save receipts, bill
+  notices and pay-later plans (no search or summary) and may only read Gmail (its send, draft and delete tools are
+  refused); each agent can only report on its own job. Finance shells can only be Finance's own one-shots. A new
+  **price checker** (`fin-price`) has web search and fetch but is given only fund names and ISINs or tickers and can
+  only save prices; a **write-up** agent (`fin-desc`) turns your few words on a line into a description, items,
+  category and tags, for those lines only. **Root grants**: an agent-user shell holding a standing root grant now
+  counts as root for every shell function from the phone app (typing, a terminal, messaging its agent), and a terminal
+  opened before a grant is closed when the grant starts. **Vault ↔ apps**: a new scope, **App only** (used by
+  PlatOpypus for an app, never in a shell, never revealed, only replaced); apps and box features register the keys
+  they use (`server/lib/kit/keys.js`), so the Vault shows which use each key with Open and Check, lists apps waiting
+  for a key, and opens a prefilled add form that returns to the app. Finance's bank and broker keys move from
+  `sources.json` into the Vault as App only (once, automatically) and cannot be shared; Job Hunt's keys move to App
+  only and can optionally also be shared with projects. **Finance Today** opens first: today's spending against a
+  sensible day, the week next to a usual day, how far over the pay period is and from what, options that would free
+  money up (each with its figure), what is due soon, and donuts of where the money went this week or pay period (with
+  or without rent and bills; tap a slice for its amount, again for its lines). **Investments** has its own tab: hold
+  a fund or shares by units (the value follows the price), enter a price or check prices, and a donut by account type
+  or kind. **Chat** is a sheet opened from the chat button on any Finance tab. Also: statement imports now convert
+  foreign currencies (before, they counted one to one until a live source ran), using the nearest known rate while the
+  day's rate is not fetched; card repayments and top-ups to your own accounts (named in the description, in any
+  currency) are transfers; better built-in matching (no-apostrophe shop names, accents, common words abroad); bills
+  no longer include your own saving or pay-later instalments and show a price change as the new price; search finds
+  lines by the items on their receipts; shop logos for well-known shops, fetched once from each shop's own site (no
+  logo service; can be turned off). Ledger schema 6 (a prices table; unit price on holdings; a description and items
+  on lines), added in place.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

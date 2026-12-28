@@ -2,6 +2,7 @@
 // folder) or "shell" (plain login shell). Metadata lives in state/shells.json; the tmux server is
 // the source of truth for what is actually alive.
 
+import { lockedFlags } from './finance/agent.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import pty from 'node-pty';
@@ -81,6 +82,7 @@ export async function create({ name, kind = 'shell', cwd = '', agent, yolo = fal
     }
     // Default: agents and Remote Control run without root once their logins live with the agent user; plain shells as root.
     if (runAs === null) runAs = (kind === 'agent' || kind === 'claude' || kind === 'remote-control') && agentUser.available() && agentUser.loginsMoved() ? 'agent' : 'root';
+    if (session === 'finance' && (!oneshot || kind !== 'agent')) throw httpError(400, 'Finance agents only run as one-shots started by Finance (locked to its tools).');
     if (oneshot && (session === 'case' || session === 'jobs' || session === 'finance' || session === 'selfcheck') && runAs !== 'agent') throw httpError(400, 'This one-shot runs as the agent user (it is auto-approved, so never as root).');
     if (firstPrompt !== null && (typeof firstPrompt !== 'string' || firstPrompt.length > 20000)) throw httpError(400, 'firstPrompt: text up to 20 000 characters.');
     if (!['root', 'agent'].includes(runAs)) throw httpError(400, 'runAs: root or agent.');
@@ -125,7 +127,10 @@ export async function create({ name, kind = 'shell', cwd = '', agent, yolo = fal
             // throwaway folder. Output is tee'd to /tmp so PlatOpypus can keep it after the shell and folder are gone.
             const bin = agents.catalog[agent].bin;
             const mf = agents.modelArgs(agent, model).map(a => `'${String(a).replace(/'/g, `'\\''`)}'`).join(' ');
-            const run1 = agent === 'claude' ? `${bin} -p --dangerously-skip-permissions ${mf} ${mcpFlags} -- "$PORTHOLE_FIRST_PROMPT"` : agent === 'cline' ? `${bin} --auto-approve true ${mf} "$PORTHOLE_FIRST_PROMPT"` : agent === 'antigravity' ? `${bin} -p "$PORTHOLE_FIRST_PROMPT" --dangerously-skip-permissions ${mf}` : `${bin} exec --dangerously-bypass-approvals-and-sandbox ${mf} ${mcpFlags} "$PORTHOLE_FIRST_PROMPT"`;
+            // Finance agents: locked down (no built-in tools, only their job's finance tools, no bypassed permissions).
+            const locked = session === 'finance' ? lockedFlags(name) : null;
+            if (session === 'finance' && (agent !== 'claude' || !locked)) throw httpError(400, 'Finance agents run as Claude Code one-shots started by Finance.');
+            const run1 = agent === 'claude' ? (locked ? `${bin} -p ${mf} ${locked} -- "$PORTHOLE_FIRST_PROMPT"` : `${bin} -p --dangerously-skip-permissions ${mf} ${mcpFlags} -- "$PORTHOLE_FIRST_PROMPT"`) : agent === 'cline' ? `${bin} --auto-approve true ${mf} "$PORTHOLE_FIRST_PROMPT"` : agent === 'antigravity' ? `${bin} -p "$PORTHOLE_FIRST_PROMPT" --dangerously-skip-permissions ${mf}` : `${bin} exec --dangerously-bypass-approvals-and-sandbox ${mf} ${mcpFlags} "$PORTHOLE_FIRST_PROMPT"`;
             const out = `/tmp/porthole-oneshot-${name}.log`;
             command = `${run1} 2>&1 | tee ${out}; echo; echo "[porthole] one-shot finished — this shell closes in 60 s (output is kept under Home → Temp ▾ → Results)"; sleep 60`;
             if (agent === 'claude' && runAs === 'root') agentEnv.IS_SANDBOX = '1';

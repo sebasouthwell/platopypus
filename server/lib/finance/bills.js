@@ -33,6 +33,9 @@ export function detect(today = t2d(Date.now())) {
         const amounts = pays.slice(-6).map(p => -p.amount_home); const lo = Math.min(...amounts), hi = Math.max(...amounts);
         // A shop visited often is not a bill: everyday spending (and any weekly or fortnightly rhythm) only counts when
         // the amount barely changes (a subscription); monthly and yearly bills may vary (energy).
+        // Their own saving (covered by the saving objective) and pay-later instalments (tracked by plans, which know when
+        // they end) are not bills.
+        if (['saving', 'transfer', 'pay-later'].includes(lastPay.category)) continue;
         const everyday = ['groceries', 'eating-out', 'nights-out', 'transport', 'shopping', 'entertainment', 'cash', 'personal', 'travel'].includes(lastPay.category);
         const fixed = hi - lo <= Math.max(50, hi * 0.05);
         if ((everyday || cadence === 'weekly' || cadence === 'fortnightly') && !fixed) continue;
@@ -87,7 +90,11 @@ export function due(from, to) {
         // The most recent payment may already be inside the window (paid early): count it as paid.
         while (d <= to && n++ < 60) {
             const paid = S.get(`SELECT id FROM tx WHERE merchant = ? AND amount < 0 AND ABS(julianday(booked) - julianday(?)) <= 4 LIMIT 1`, b.merchant, d);
-            out.push({ id: b.id, name: b.name, merchant: b.merchant, account: b.account, cadence: b.cadence, date: d, amount: b.amount_max, min: b.amount_min, max: b.amount_max, varies: b.amount_max - b.amount_min > Math.max(100, b.amount_max * 0.1), paid: !!paid, skip: bill.skip });
+            // A price change (the last two payments the same, the one before different): the next is the new price,
+            // not the range. A bill that simply varies (energy) keeps its range.
+            const recent = S.all(`SELECT -amount_home a FROM tx WHERE merchant = ? AND amount < 0 ORDER BY booked DESC LIMIT 3`, b.merchant);
+            const changed = recent.length === 3 && !b.dates && Math.abs(recent[0].a - recent[1].a) <= 1 && Math.abs(recent[1].a - recent[2].a) > 50;
+            out.push({ latest: changed ? recent[0].a : null, was: changed ? recent[2].a : null, id: b.id, name: b.name, merchant: b.merchant, account: b.account, cadence: b.cadence, date: d, amount: changed ? recent[0].a : b.amount_max, min: b.amount_min, max: b.amount_max, varies: b.amount_max - b.amount_min > Math.max(100, b.amount_max * 0.1), paid: !!paid, skip: bill.skip });
             d = nextDue({ ...bill, last: d }, d);
         }
     }

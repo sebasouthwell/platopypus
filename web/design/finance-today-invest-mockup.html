@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance Today and Investments (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. Everything inside .phone uses the app's colours and type; all names and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1260px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 900px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden;
+           background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 18px 16px 90px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .hdr .back { color: var(--brass); font-size: 16px; }
+  .hdr b { font-size: 17px; }
+  .seg { display: flex; gap: 4px; padding: 4px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; margin-bottom: 14px; overflow: hidden; white-space: nowrap; }
+  .seg span { padding: 8px 12px; border-radius: 10px; color: var(--mist); font-size: 14px; font-weight: 500; }
+  .seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .muted { color: var(--mist); } .small { font-size: 12.5px; } .dim { color: var(--dim); }
+  .h2 { font-size: 15px; font-weight: 650; margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .h2 .muted { font-weight: 400; font-size: 12.5px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--rail); }
+  .row:first-child { border-top: 0; padding-top: 2px; }
+  .row .t { flex: 1; min-width: 0; } .row .t div:first-child { font-weight: 550; }
+  .row .a { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .ico { width: 34px; height: 34px; border-radius: 10px; background: var(--hull-2); display: grid; place-items: center; flex: none; color: var(--mist); }
+  .ico svg { width: 17px; height: 17px; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--hull-2); color: var(--mist); }
+  .btn2 { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 12px; background: var(--hull-2); color: var(--foam); font-weight: 550; font-size: 14px; }
+  .btn2.primary { background: var(--brass); color: var(--brass-ink); }
+  .btn2 svg { width: 16px; height: 16px; }
+  .link { color: var(--brass); font-weight: 550; font-size: 14px; }
+
+  /* Today */
+  .day { font-size: 13.5px; color: var(--mist); margin: 2px 2px 4px; }
+  .today-big { font-size: 46px; font-weight: 650; letter-spacing: -.03em; line-height: 1.05; }
+  .today-big small { font-size: 17px; color: var(--mist); font-weight: 500; letter-spacing: 0; }
+  .allow { margin-top: 12px; }
+  .mbar { height: 8px; border-radius: 4px; background: var(--hull-2); overflow: hidden; margin: 6px 0 4px; }
+  .mbar i { display: block; height: 100%; background: var(--kelp); border-radius: 4px; }
+  .mbar.over i { background: var(--flare); }
+  .spark { display: flex; align-items: flex-end; gap: 6px; height: 54px; margin-top: 12px; }
+  .spark div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: var(--dim); }
+  .spark i { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: rgba(240,184,64,.35); }
+  .spark .now i { background: var(--brass); }
+  .ask { border-color: rgba(111,177,240,.35); background: rgba(111,177,240,.07); }
+  .ask .q { font-weight: 550; margin-bottom: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .achip { font-size: 13px; padding: 6px 11px; border-radius: 999px; background: var(--hull-2); color: var(--foam); }
+  .night { border-color: rgba(240,184,64,.35); }
+  .dwrap { display: flex; align-items: center; gap: 14px; }
+  .dwrap svg { flex: none; }
+  .dleg { flex: 1; display: grid; gap: 7px; font-size: 13px; }
+  .dleg div { display: grid; grid-template-columns: 10px 1fr auto 34px; align-items: center; gap: 7px; }
+  .dleg i { width: 10px; height: 10px; border-radius: 3px; }
+  .dleg b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dleg em { font-style: normal; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .over { display: flex; gap: 11px; align-items: flex-start; padding: 12px 13px; border-radius: 14px; margin-bottom: 12px; background: rgba(244,106,92,.10); border: 1px solid rgba(244,106,92,.4); font-size: 14px; line-height: 1.4; }
+  .over svg { width: 18px; height: 18px; color: var(--flare); flex: none; margin-top: 2px; }
+  .over b { font-weight: 650; }
+  .fix .row .t div:first-child { font-weight: 500; }
+  .fix .save { color: var(--kelp); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .whatif { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 14px; border-radius: 16px; background: var(--hull); border: 1px solid var(--brass); margin-bottom: 8px; }
+  .whatif > span:first-child { flex: 1; color: var(--dim); font-size: 14.5px; }
+  .whatif .wgo { width: 36px; height: 36px; border-radius: 12px; background: var(--brass); display: grid; place-items: center; color: var(--brass-ink); }
+  .whatif .wgo svg { width: 17px; height: 17px; }
+  .ideas { display: flex; gap: 6px; overflow: hidden; margin-bottom: 12px; }
+  .ideas span { font-size: 12.5px; padding: 6px 10px; border-radius: 999px; border: 1px dashed rgba(240,184,64,.5); color: var(--brass); white-space: nowrap; }
+  .reply { font-size: 13.5px; line-height: 1.45; }
+  .reply .who { font-size: 11.5px; color: var(--dim); margin-bottom: 3px; }
+
+  /* Investments */
+  .worth { font-size: 40px; font-weight: 650; letter-spacing: -.03em; }
+  .up { color: var(--kelp); } .down { color: var(--flare); }
+  .split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin: 12px 0 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--mist); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .h .sub2 { font-size: 12px; color: var(--mist); margin-top: 2px; line-height: 1.4; }
+  .src { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--dim); }
+  .stale { color: var(--brass); }
+  .note { font-size: 12.5px; line-height: 1.45; color: var(--mist); }
+  .note b { color: var(--foam); font-weight: 600; }
+
+  /* Add holding sheet */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 110px; background: var(--hull); border-top-left-radius: 24px; border-top-right-radius: 24px; border-top: 1px solid var(--rail); padding: 18px 18px 24px; box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
+  .scrim { position: absolute; inset: 0; background: rgba(4,8,16,.6); }
+  .fl { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 12px 2px 6px; }
+  .inp { border: 1px solid var(--rail); background: var(--sea); border-radius: 12px; padding: 11px 13px; font-size: 15px; }
+  .inp.focus { border-color: var(--brass); }
+  .found { margin-top: 6px; border: 1px solid var(--rail); border-radius: 12px; overflow: hidden; }
+  .found div { padding: 9px 12px; font-size: 13.5px; border-top: 1px solid var(--rail); }
+  .found div:first-child { border-top: 0; background: rgba(240,184,64,.08); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .opts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .opts span { padding: 7px 12px; border-radius: 10px; background: var(--sea); border: 1px solid var(--rail); font-size: 13.5px; }
+  .opts span.on { border-color: var(--brass); color: var(--brass); }
+  .priceopt { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border-radius: 12px; border: 1px solid rgba(63,211,154,.35); background: rgba(63,211,154,.06); margin-top: 12px; font-size: 13.5px; line-height: 1.4; }
+  .priceopt .box { width: 18px; height: 18px; border-radius: 5px; background: var(--kelp); flex: none; margin-top: 1px; display: grid; place-items: center; color: #08281c; font-size: 13px; font-weight: 800; }
+  .calc { margin-top: 10px; font-size: 13.5px; color: var(--mist); }
+  .calc b { color: var(--foam); }
+</style></head>
+<body>
+<div class="intro">
+  <h1>Finance: a Today view, and Investments by units</h1>
+  <p>1. Finance opens on <b>Today</b>. It says plainly if you are over for the pay period, with a few options to get back on track and what each would free up. A <b>What if I…</b> box asks the Finance agent about tonight. Below that: what you have spent today against a sensible day (left until payday ÷ days left), the week so far, a donut of where this pay period's money went (with or without rent and bills), what is coming up, and the agent's questions. The pay period overview stays one tab along. 2. <b>Investments</b> becomes a tab of its own. You can add a holding as a value, or as <b>units of a fund or shares</b>: Finance keeps the price per unit and works out the value. 3. Prices: type one in, or let a <b>price checker</b> look them up. It is a separate agent that is given only the fund names and ISINs (never your units, values or transactions). It has web search, and its only tool saves a price with its date and source. Agents that can read your ledger still have no web access. Figures are information, not advice.</p>
+</div>
+<div class="deck">
+
+<!-- 1. Today -->
+<div class="figure"><div class="phone" style="height:2060px"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span style="width:48px"></span></div>
+  <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span></div>
+  <div class="day">Tuesday 29 December · payday Thursday</div>
+  <div class="over"><svg class="i"><use href="/sprite.svg#i-info"/></svg><span><b>£20 over</b> for this pay period, after your £400 saving and plans. Spending in December ran £180 above a usual month, most of it nights out (£108) and shopping (£141).</span></div>
+  <div class="whatif"><span>What if I… go bowling tonight?</span><span class="wgo"><svg class="i"><use href="/sprite.svg#i-send"/></svg></span></div>
+  <div class="ideas"><span>Takeaway tonight?</span><span>Drinks Friday?</span><span>New headphones?</span></div>
+  <div class="card">
+    <div class="muted small">Spent today</div>
+    <div class="today-big num">£20.20 <small>2 payments</small></div>
+    <div class="allow">
+      <div class="muted small" style="display:flex;justify-content:space-between"><span>A sensible day: <b style="color:var(--foam)">£0</b> (you are over)</span><span class="down">£20.20 over today</span></div>
+      <div class="mbar over"><i style="width:100%;background:var(--flare);height:8px;display:block"></i></div>
+    </div>
+    <div class="spark">
+      <div><i style="height:22px"></i>W</div><div><i style="height:12px"></i>T</div><div><i style="height:38px"></i>F</div><div><i style="height:30px"></i>S</div><div><i style="height:8px"></i>S</div><div><i style="height:15px"></i>M</div><div class="now"><i style="height:18px"></i>Today</div>
+    </div>
+    <div class="dim small" style="margin-top:6px">A usual Tuesday: about £14</div>
+  </div>
+  <div class="h2">To get back on track <span class="muted">options, your choice</span></div>
+  <div class="card fix" style="padding:8px 14px">
+    <div class="row"><div class="t"><div>Skip the bowling budget tonight</div><div class="muted small">£14.80 still set aside for it</div></div><span class="save">+£15</span></div>
+    <div class="row"><div class="t"><div>Save £380 this month instead of £400</div><div class="muted small">The Lisbon goal moves out about a week</div></div><span class="save">+£20</span></div>
+    <div class="row"><div class="t"><div>No takeaway or taxi until Thursday</div><div class="muted small">You usually spend about £18 on those in 2 days</div></div><span class="save">+£18</span></div>
+  </div>
+  <div class="card night">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Tonight so far</b><span class="num" style="font-weight:650">£20.20</span></div>
+    <div class="muted small" style="margin-top:3px">The Copper Fox · 19:05, 20:15 · inside your £35 bowling budget (£14.80 left)</div>
+  </div>
+  <div class="h2">Where it went this pay period</div>
+  <div class="card">
+    <div class="opts" style="margin-bottom:10px"><span>All £2,055</span><span class="on">Without bills £898</span></div>
+    <div class="dwrap"><svg viewBox="0 0 150 150" width="150" height="150" role="img" aria-label="since 30 Nov"><circle r="54" cx="75" cy="75" fill="none" stroke="#338ced" stroke-width="20" stroke-dasharray="140.7 339.3" stroke-dashoffset="0.0" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#e76624" stroke-width="20" stroke-dasharray="50.8 339.3" stroke-dashoffset="-143.2" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#00a888" stroke-width="20" stroke-dasharray="42.1 339.3" stroke-dashoffset="-196.5" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#d28e05" stroke-width="20" stroke-dasharray="38.3 339.3" stroke-dashoffset="-241.1" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#6b7689" stroke-width="20" stroke-dasharray="54.9 339.3" stroke-dashoffset="-281.9" transform="rotate(-90 75 75)"/><text x="75" y="72" text-anchor="middle" fill="var(--foam)" font-size="19" font-weight="650">£898</text><text x="75" y="91" text-anchor="middle" fill="var(--mist)" font-size="11">since 30 Nov</text></svg><div class="dleg"><div><i style="background:#338ced"></i><span>Groceries</span><b>£379</b><em>42%</em></div><div><i style="background:#e76624"></i><span>Shopping</span><b>£141</b><em>16%</em></div><div><i style="background:#00a888"></i><span>Transport</span><b>£118</b><em>13%</em></div><div><i style="background:#d28e05"></i><span>Nights out</span><b>£108</b><em>12%</em></div><div><i style="background:#6b7689"></i><span>Everything else</span><b>£152</b><em>17%</em></div></div></div>
+    <div class="dim small" style="margin-top:8px">Today's £20.20 is 2% of it. Rent (£875) and bills (£282) are left out here; tap "All" to include them.</div>
+  </div>
+  <div class="h2">Today's lines <span class="muted">Spending ›</span></div>
+  <div class="card" style="padding:8px 14px">
+    <div class="row"><span class="ico"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span><div class="t"><div>The Copper Fox</div><div class="muted small">Nights out · 20:15</div></div><div class="a">−£13.40</div></div>
+    <div class="row"><span class="ico"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span><div class="t"><div>The Copper Fox</div><div class="muted small">Nights out · 19:05</div></div><div class="a">−£6.80</div></div>
+  </div>
+  <div class="h2">Coming up</div>
+  <div class="card" style="padding:8px 14px">
+    <div class="row"><div class="t"><div>Pay day</div><div class="muted small">Thursday · Northwind Ltd</div></div><div class="a up">+£2,650</div></div>
+    <div class="row"><div class="t"><div>Harbour Lettings Rent</div><div class="muted small">Friday 1 Jan</div></div><div class="a">£875.00</div></div>
+  </div>
+  <div class="card reply">
+    <div class="who">You, 18:40</div><div style="margin-bottom:10px">What if I go bowling tonight with 3 friends?</div>
+    <div class="who">Finance</div><div>Bowling and a drink usually comes to about £28 for you. That would take you to about £48 over, so it would come out of January's money. If you keep it under £15 (shoes and one game), you stay about where you are. <span class="link">Make it a £15 plan</span></div>
+  </div>
+  <div class="card ask">
+    <div class="q">Friday night: £61 at The Copper Fox and Neon Rooms. Was anything in it a gift, or split with friends?</div>
+    <div class="chips"><span class="achip">All mine</span><span class="achip">Some was split</span><span class="achip">A gift</span><span class="achip">Skip</span></div>
+  </div>
+</div></div>
+<p class="cap"><b>Today</b> is what Finance opens on. When you are over, it says so at the top in plain figures, with a few <b>options to get back on track</b>, each showing what it would free up (options, not advice). <b>What if I…</b> is a quick question to the Finance agent; its answer can become a plan with one tap. The sensible-day figure is what is left until payday divided by the days left, so it moves as you spend; the bar turns red when today goes over it. The week strip shows each day's spending, with the usual for this weekday under it. A night out, bills due today or tomorrow, and the agent's questions sit below.</p>
+</div>
+
+<!-- 2. Investments -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span style="width:48px"></span></div>
+  <div class="seg"><span>Plans</span><span>Patterns</span><span class="on">Investments</span><span>Limits</span><span>Accounts</span></div>
+  <div class="card">
+    <div class="muted small">Your investments</div>
+    <div class="worth num">£26,140</div>
+    <div class="small"><span class="up">+£1,040 (4.1%)</span> <span class="muted">since 29 Nov · paid in £22,100</span></div>
+    <div class="dwrap" style="margin-top:10px"><svg viewBox="0 0 150 150" width="130" height="130" role="img" aria-label="invested"><circle r="54" cx="75" cy="75" fill="none" stroke="#338ced" stroke-width="20" stroke-dasharray="183.7 339.3" stroke-dashoffset="0.0" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#e76624" stroke-width="20" stroke-dasharray="103.7 339.3" stroke-dashoffset="-186.2" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#00a888" stroke-width="20" stroke-dasharray="32.1 339.3" stroke-dashoffset="-292.4" transform="rotate(-90 75 75)"/><circle r="54" cx="75" cy="75" fill="none" stroke="#d28e05" stroke-width="20" stroke-dasharray="9.8 339.3" stroke-dashoffset="-327.0" transform="rotate(-90 75 75)"/><text x="75" y="72" text-anchor="middle" fill="var(--foam)" font-size="19" font-weight="650">£26.1k</text><text x="75" y="91" text-anchor="middle" fill="var(--mist)" font-size="11">invested</text></svg><div class="dleg"><div><i style="background:#338ced"></i><span>Pension</span><b>£14,250</b><em>55%</em></div><div><i style="background:#e76624"></i><span>ISA</span><b>£8,126</b><em>31%</em></div><div><i style="background:#00a888"></i><span>Shares</span><b>£2,650</b><em>10%</em></div><div><i style="background:#d28e05"></i><span>Crypto</span><b>£940</b><em>4%</em></div></div></div>
+  </div>
+  <div class="h2">Holdings <span class="link">＋ Add</span></div>
+  <div class="card h" style="padding:8px 14px">
+    <div class="row"><div class="t"><div>Demo Global Index Fund</div><div class="sub2">1,234.567 units × 658.2p · ISA<br><span class="src">price 28 Dec · fund's own page</span></div></div><div class="a">£8,126<div class="small up">+16%</div></div></div>
+    <div class="row"><div class="t"><div>Demo Workplace pension</div><div class="sub2">Value you entered · SIPP<br><span class="src stale">entered 3 months ago · update it?</span></div></div><div class="a">£14,250<div class="small up">+18%</div></div></div>
+    <div class="row"><div class="t"><div>Demo Tech share</div><div class="sub2">40 shares × £66.25 · from Trading 212, live</div></div><div class="a">£2,650<div class="small up">+47%</div></div></div>
+    <div class="row"><div class="t"><div>Demo Bitcoin</div><div class="sub2">0.0118 BTC · from Kraken, live</div></div><div class="a">£940<div class="small down">−22%</div></div></div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;margin:2px 0 14px"><span class="btn2"><svg class="i"><use href="/sprite.svg#i-refresh"/></svg>Check prices</span><span class="muted small">1 fund price checked 28 Dec</span></div>
+  <div class="h2">Worth knowing <span class="muted">information, not advice</span></div>
+  <div class="card note">
+    <p style="margin:0 0 8px"><b>ISA allowance:</b> £3,600 of £20,000 used this tax year (to 5 April).</p>
+    <p style="margin:0 0 8px"><b>Fees:</b> about £76 a year across your holdings (the fund 0.22%, the pension 0.60%).</p>
+    <p style="margin:0"><b>One share is 10%</b> of your investments. A single company can move a lot on its own.</p>
+  </div>
+</div></div>
+<p class="cap"><b>Investments</b> gets its own tab (today it is "Invest", inside Finance's tabs). Each holding says where its number comes from: units × a checked price (with the date and the source), a value you entered (it asks you to update it when it is old), or a live connection. <b>Check prices</b> runs the price checker for funds and shares held by units.</p>
+</div>
+
+<!-- 3. Add by units -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span style="width:48px"></span></div>
+  <div class="seg"><span>Plans</span><span>Patterns</span><span class="on">Investments</span><span>Limits</span></div>
+  <div class="card" style="height:400px"></div>
+</div><div class="scrim"></div>
+<div class="sheet">
+  <b style="font-size:18px">Add a holding</b>
+  <div class="fl">Fund, share or ISIN</div>
+  <div class="inp focus">L&amp;G global tech</div>
+  <div class="found">
+    <div><b>L&amp;G Global Technology Index Trust</b> · I Acc<br><span class="dim small">GB00B0CNH163 · price in pence</span></div>
+    <div class="muted">Not listed? Add it with just a name.</div>
+  </div>
+  <div class="fl">How you hold it</div>
+  <div class="opts"><span class="on">Units</span><span>A value</span></div>
+  <div class="two" style="margin-top:8px">
+    <div><div class="fl" style="margin-top:4px">Units</div><div class="inp num">1,234.567</div></div>
+    <div><div class="fl" style="margin-top:4px">Paid in (optional)</div><div class="inp num">£7,000</div></div>
+  </div>
+  <div class="fl">Wrapper</div>
+  <div class="opts"><span class="on">Stocks &amp; shares ISA</span><span>LISA</span><span>Pension</span><span>Other</span></div>
+  <label class="priceopt"><span class="box">✓</span><span><b>Find its price for me</b><br><span class="muted">The price checker gets only the fund's name and ISIN, looks up the latest unit price, and saves it with its source. Or type a price in yourself.</span></span></label>
+  <div class="calc">Latest price found: <b>658.2p</b> (28 Dec) → worth about <b>£8,126</b></div>
+  <div style="display:flex;gap:8px;margin-top:14px"><span class="btn2 primary" style="flex:1;justify-content:center">Add holding</span><span class="btn2">Cancel</span></div>
+</div></div>
+<p class="cap"><b>Add by units:</b> find the fund (or type any name), enter the units from your statement, pick the wrapper. The price checker finds the unit price; the value follows, and updates when prices are checked again. You can always type a price in or override one.</p>
+</div>
+
+</div>
+</body></html>

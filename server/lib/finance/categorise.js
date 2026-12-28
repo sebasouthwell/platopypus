@@ -42,14 +42,17 @@ export function merchantKey(raw) {
         .replace(/\d{3,}/g, ' ').replace(/[^a-z&' ]+/g, ' ').replace(/\s+/g, ' ').trim();
     return s.split(' ').slice(0, 4).join(' ') || String(raw || '').toLowerCase().slice(0, 30).trim();
 }
-export const merchantName = key => String(key || '').replace(/\b\w/g, c => c.toUpperCase());
+export const merchantName = key => String(key || '').replace(/\s(com|co uk|net|org)$/, '').replace(/\b\w/g, c => c.toUpperCase());
 // Curve and similar: the real card is underneath.
 export const viaWrapper = raw => /^(crv\*|curve\*)/i.test(String(raw || '').trim());
 
 const KW = [
-    ['groceries', /\b(tesco|sainsbury|asda|aldi|lidl|morrisons|waitrose|co-?op|coop|iceland|m&s food|marks ?& ?spencer food|ocado|farmfoods|spar|londis|budgens|nisa|heron foods|costcutter|one stop|premier stores|whole foods|grocer|supermarket|food ?store)\b/],
+    // Paying off a credit card from another account moves money between their own accounts: not spending (the card's
+    // own lines are the spending).
+    ['transfer', /\b(amex payment|american express payment|barclaycard payment|capital one payment|mbna payment|vanquis payment|aqua card payment|credit card payment|card repayment|payment received|payment thank you|thank you for your payment|directdebit payment - thank you)\b/],
+    ['groceries', /\b(tesco|sainsbury'?s?|asda|aldi|lidl|morrisons|waitrose|co-?op|coop|iceland|m&s food|marks ?& ?spencer food|ocado|farmfoods|spar|londis|budgens|nisa|heron foods|costcutter|one stop|premier stores|whole foods|grocer|supermarket|food ?store)\b/],
     ['nights-out', /\b(bar|pub|inn|tavern|arms|brewdog|wetherspoon|spoons|nightclub|club|cocktail|brewery|taproom|tap room|lounge|wine bar)\b/],
-    ['eating-out', /\b(restaurant|cafe|caff|coffee|costa|starbucks|pret|greggs|mcdonald|kfc|nando|burger|pizza|domino|papa john|subway|leon|wagamama|itsu|deliveroo|just eat|uber ?eats|five guys|chipotle|bakery|kitchen|grill|diner|noodle|sushi|kebab|chippy|fish & chips|tortilla|wasabi|pasty|bistro|eatery|takeaway)\b/],
+    ['eating-out', /\b(restaurant|caf[eé]|caff[eè]?|caffe nero|coffee|pastelaria|padaria|tasca|taberna|trattoria|osteria|pizzeria|boulangerie|brasserie|patisserie|konditorei|cervecer[ií]a|costa|starbucks|pret|greggs|mcdonald|kfc|nando|burger|pizza|domino|papa john|subway|leon|wagamama|itsu|deliveroo|just eat|uber ?eats|five guys|chipotle|bakery|kitchen|grill|diner|noodle|sushi|kebab|chippy|fish & chips|tortilla|wasabi|pasty|bistro|eatery|takeaway)\b/],
     ['transport', /\b(tfl|transport for london|trainline|national rail|lner|avanti|northern rail|crosscountry|gwr|southern rail|thameslink|uber(?! ?eats)|bolt|freenow|addison lee|taxi|cab|stagecoach|first bus|arriva|national express|megabus|shell|bp|esso|texaco|petrol|fuel|parking|ringgo|paybyphone|ncp|dvla|toll|metro|tram)\b/],
     ['travel', /\b(ryanair|easyjet|jet2|british airways|wizz|tui|airbnb|booking\.?com|expedia|hotels?\.?com|premier inn|travelodge|hilton|marriott|hostel|airport|eurostar|hotel)\b/],
     ['housing', /\b(rent|letting|lettings|landlord|estate agent|mortgage|openrent|property)\b/],
@@ -69,7 +72,7 @@ const KW = [
 ];
 // Built-in guess from the description (and, for a few, the time of day). Returns { category, confidence } or null.
 export function builtIn(raw, { time = null, amount = 0 } = {}) {
-    const s = String(raw || '').toLowerCase();
+    const s = String(raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     for (const [cat, re] of KW) if (re.test(s)) {
         // A pub or bar before 17:00 is more likely lunch.
         if (cat === 'nights-out' && time && Number(time.slice(0, 2)) < 17 && Number(time.slice(0, 2)) >= 6) return { category: 'eating-out', confidence: 0.6 };

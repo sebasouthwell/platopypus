@@ -25,7 +25,24 @@ can move money, trade or withdraw, and Plato never pays anything.
 | 2 (2.39) | Patterns (nights out, trips abroad and per-day spend, repeats, day × hour), Plans (budgets, savings goals, pay-later agreements, records), a Google Sheet source for bank-feed services, alerts for unusual spending, price rises, night-out pace and a daily summary |
 | 3 (2.40) | Chat with plan cards, check-ins, agent categorising, email (order emails linked to card lines, bill notices, pay-later agreements) through the agent's mail connector; resumable agent jobs |
 | 4 (2.41) | Apple Pay taps through Shortcuts (More → Shortcuts), taps folded into the bank's line when it arrives, the phone app's `finance` and `finance/tonight` surfaces for a lock-screen Live Activity |
+| 6 (2.44) | Today (opens first), Investments by units with prices (entered or checked by a price checker that sees only fund names and ISINs), the chat as a sheet, write-ups from your own words, shop logos, keys in the Vault as App only |
 | 5 (2.42) | Investments (Trading 212, Kraken, by hand), value over time, strategy checks and a what-if. Monzo and Coinbase added in 2.43. Not built: Plaid, Enable Banking and TrueLayer sources |
+
+## Agents and what each may do
+Every Finance agent is a one-shot Claude Code run as the agent user in `/Finance`, with no built-in tools and no
+bypassed permissions; the server checks each tool call against the job:
+
+| Job | Shell | Tools |
+|---|---|---|
+| Sorting the "to check" list | `fin-sort` | categories, to_check, place_merchant, tag, search |
+| Email (receipts, bill notices, pay-later) | `fin-mail` | save_receipt, save_bill_notice, save_paylater, connectors; Gmail read tools only |
+| Chat | `fin-chat` | summary, search, patterns, plans, bills, limits, investments, what_if, tag, chat_reply |
+| Price checker | `fin-price` | price_list (names and identifiers only), save_price; web search and fetch |
+| Write-ups from your words | `fin-desc` | notes_to_tidy, describe_line (only lines you wrote on), categories |
+
+## Keys
+Bank and broker keys live in the Vault as **App only: Finance** (never in a shell, never shown again; you replace
+them). Finance → Accounts lists them with Vault › or Add in the Vault.
 
 ## Files
 `/Finance/.platopypus/finance.json` (settings), `/Finance/.platopypus/agent/` (agent jobs' saved state, so a job

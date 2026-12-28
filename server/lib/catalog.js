@@ -24,6 +24,11 @@ export const AUTH_STYLES = {
     dbUrl:   { title: 'Connection URL',     fields: [{ name: 'url', label: 'Connection URL', secret: true, env: 'URL', placeholder: 'postgres://user:pass@host:5432/db' }] },
     urlTopic: { title: 'Server URL + topic', fields: [{ name: 'url', label: 'Server URL', env: 'URL', placeholder: 'https://ntfy.sh' }, { name: 'topic', label: 'Topic', env: 'TOPIC' }, { name: 'token', label: 'Access token', secret: true, env: 'TOKEN', optional: true }] },
     sshKey:  { title: 'SSH private key',    fields: [{ name: 'host', label: 'Host', env: 'HOST' }, { name: 'user', label: 'User', env: 'USER' }, { name: 'privateKey', label: 'Private key (PEM)', secret: true, env: 'PRIVATE_KEY', multiline: true }] },
+    // Styles for keys some apps use (Finance, Job Hunt).
+    starling: { title: 'Personal token + webhook key', fields: [{ name: 'token', label: 'Personal access token', secret: true, env: 'TOKEN' }, { name: 'webhookKey', label: 'Webhook public key (for live updates)', env: 'WEBHOOK_KEY', optional: true, multiline: true }] },
+    keySecret: { title: 'API key + secret', fields: [{ name: 'apiKey', label: 'API key', env: 'API_KEY' }, { name: 'apiSecret', label: 'API secret', secret: true, env: 'API_SECRET' }] },
+    keyPrivate: { title: 'Key name + private key', fields: [{ name: 'keyName', label: 'Key name', env: 'KEY_NAME' }, { name: 'privateKey', label: 'Private key', secret: true, env: 'PRIVATE_KEY', multiline: true }] },
+    appIdKey: { title: 'App ID + key', fields: [{ name: 'appId', label: 'App ID', env: 'APP_ID' }, { name: 'appKey', label: 'App key', secret: true, env: 'APP_KEY' }] },
     // OAuth2 (authorization code). Client fields are entered; tokens are obtained by the Connect flow.
     oauth2:  { title: 'OAuth2 (connect account)', fields: [
         { name: 'clientId', label: 'Client ID', env: 'CLIENT_ID' },
@@ -44,6 +49,18 @@ const MS = (scopes) => g('https://login.microsoftonline.com/common/oauth2/v2.0/a
 // ---------- services ----------
 // { key, title, category, env, docs, auth: { style: oauth2preset|true }, note }
 export const services = [
+    // Money (the Finance app reads these; best kept "App only")
+    { key: 'starling', title: 'Starling Bank', category: 'Money', env: 'STARLING', docs: 'https://developer.starlingbank.com/personal/list', auth: { starling: true }, note: 'A personal access token with read scopes only (account, balance, transaction, space).', apps: ['finance'] },
+    { key: 'monzo', title: 'Monzo (OAuth client)', category: 'Money', env: 'MONZO', docs: 'https://developers.monzo.com/', auth: { clientPair: true }, note: 'Your own confidential client; Finance does the sign-in.', apps: ['finance'] },
+    { key: 'trading212', title: 'Trading 212', category: 'Money', env: 'T212', docs: 'https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key', auth: { keySecret: true }, note: 'Only the account and portfolio permissions.', apps: ['finance'] },
+    { key: 'kraken', title: 'Kraken', category: 'Money', env: 'KRAKEN', docs: 'https://support.kraken.com/hc/en-us/articles/360000919966', auth: { keySecret: true }, note: 'Only "Query Funds".', apps: ['finance'] },
+    { key: 'coinbase', title: 'Coinbase (CDP key)', category: 'Money', env: 'COINBASE', docs: 'https://portal.cdp.coinbase.com/access/api', auth: { keyPrivate: true }, note: 'View permission only.', apps: ['finance'] },
+    { key: 'google-service-account', title: 'Google service account', category: 'Money', env: 'GOOGLE_SA', docs: 'https://console.cloud.google.com/iam-admin/serviceaccounts', auth: { json: true }, note: 'For reading a bank-feed Google Sheet shared with it (Viewer).', apps: ['finance'] },
+    // Job sites (Job Hunt)
+    { key: 'adzuna', title: 'Adzuna', category: 'Jobs', env: 'ADZUNA', docs: 'https://developer.adzuna.com/', auth: { appIdKey: true }, apps: ['jobs'], shareable: true },
+    { key: 'reed', title: 'Reed', category: 'Jobs', env: 'REED', docs: 'https://www.reed.co.uk/developers', auth: { apiKey: true }, apps: ['jobs'], shareable: true },
+    { key: 'jooble', title: 'Jooble', category: 'Jobs', env: 'JOOBLE', docs: 'https://jooble.org/api/about', auth: { apiKey: true }, apps: ['jobs'], shareable: true },
+
     // AI
     { key: 'openai', title: 'OpenAI', category: 'AI', env: 'OPENAI', docs: 'https://platform.openai.com/api-keys', auth: { apiKey: true } },
     { key: 'anthropic', title: 'Anthropic', category: 'AI', env: 'ANTHROPIC', docs: 'https://console.anthropic.com/settings/keys', auth: { apiKey: true } },
@@ -157,7 +174,7 @@ export function fieldsFor(style) {
 // Public shape for the picker (no functions).
 export function publicCatalog() {
     return services.map(s => ({
-        key: s.key, title: s.title, category: s.category, env: s.env, docs: s.docs, note: s.note || '',
+        key: s.key, title: s.title, category: s.category, env: s.env, docs: s.docs, note: s.note || '', apps: s.apps || [], shareable: !!s.shareable,
         styles: Object.keys(s.auth),
         oauth2: s.auth.oauth2 ? { authUrl: s.auth.oauth2.authUrl, tokenUrl: s.auth.oauth2.tokenUrl, scopes: s.auth.oauth2.scopes, pkce: !!s.auth.oauth2.pkce, clientAuth: s.auth.oauth2.clientAuth || 'body' } : null,
     }));

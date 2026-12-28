@@ -49,6 +49,8 @@ import * as cases from './lib/cases.js';
 import * as jobs from './lib/jobs.js';
 import * as finance from './lib/finance/index.js';
 import * as shortcutsKit from './lib/kit/shortcuts.js';
+import * as keysKit from './lib/kit/keys.js';
+import './lib/kit/keyowners.js';
 import * as kitTools from './lib/kit/tools.js';
 import * as selfcheck from './lib/selfcheck.js';
 import * as handoff from './lib/handoff.js';
@@ -692,6 +694,9 @@ async function handle(req, res) {
         if (p === '/api/vault/derive' && method === 'POST') return send(res, 200, await derive.run(await readJson(req, 64 * 1024)));
         if (p === '/api/vault/catalog' && method === 'GET') return send(res, 200, { services: catalog.publicCatalog(), styles: Object.fromEntries(Object.entries(catalog.AUTH_STYLES).map(([k, v]) => [k, { title: v.title, fields: v.fields }])) });
         if (p === '/api/vault' && method === 'GET') return send(res, 200, vault.list());
+        // Which apps and box features use which keys, and the apps waiting for one (no values).
+        if (p === '/api/vault/usage' && method === 'GET') return send(res, 200, await keysKit.usage());
+        if (p === '/api/vault/check' && method === 'POST') { const b = await readJson(req, 2048); return send(res, 200, await keysKit.check(String(b.owner || ''), String(b.key || ''))); }
         if ((m = p.match(/^\/api\/vault\/([a-f0-9]+)\/oauth\/start$/)) && method === 'POST') { const { origin } = creds.rp(req); return send(res, 200, vault.authorizeUrl(m[1], origin)); }
         if ((m = p.match(/^\/api\/vault\/([a-f0-9]+)\/refresh$/)) && method === 'POST') return send(res, 200, await vault.refresh(m[1]));
         if (p === '/api/vault' && method === 'POST') return send(res, 201, vault.create(await readJson(req, 256 * 1024)));
@@ -930,6 +935,13 @@ async function handle(req, res) {
             if (rest === 'invest/holdings' && method === 'POST') return send(res, 201, finance.addHolding(await body()));
             if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updateHolding(fm[1], await body()));
             if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeHolding(fm[1]));
+            // A shop's logo (listed shops only; fetched once from the shop's own site and cached in the Finance folder).
+            if ((fm = rest.match(/^logo\/([a-z0-9.-]{3,60})$/)) && method === 'GET') { const lg = await finance.logoFile(fm[1]); if (!lg) return send(res, 404, { error: 'No logo.' }); res.writeHead(200, { 'Content-Type': lg.type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }); return res.end(fs.readFileSync(lg.file)); }
+            if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/describe$/)) && method === 'POST') return send(res, 200, finance.describeLine(fm[1], (await body()).words));
+            if (rest === 'agent/describe' && method === 'POST') return send(res, 200, await finance.startDescribe());
+            if (rest === 'today' && method === 'GET') return send(res, 200, finance.todayView(q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : undefined));
+            if (rest === 'agent/prices' && method === 'POST') return send(res, 200, await finance.startPrices());
+            if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})\/price$/)) && method === 'POST') return send(res, 200, finance.setHoldingPrice(fm[1], await body()));
             if (rest === 'invest/whatif' && method === 'GET') return send(res, 200, finance.whatIf(q));
             if (rest === 'chat' && method === 'GET') return send(res, 200, finance.chatView());
             if (rest === 'chat' && method === 'POST') { await finance.chatSend((await body(8 * 1024)).text); return send(res, 200, finance.chatView()); }
@@ -1678,14 +1690,14 @@ async function appApi(req, res, p, method) {
 // The terminal itself speaks the web terminal's protocol: binary frames out; input as binary or {type:"input",data};
 // {type:"resize",cols,rows}; {type:"ping"} → pong; {type:"exit",code} when the shell ends. Removing the device closes it.
 function appTerminal(ws, req, name) {
-    let proc = null, device = null;
+    let proc = null, device = null, rootAtAttach = false;
     const t = setTimeout(() => { if (!device) ws.close(4401, 'auth first'); }, 5000);
     ws.on('message', async (raw, isBinary) => {
         if (!device) {
             let m; try { m = JSON.parse(raw.toString('utf8')); } catch { return ws.close(4400, 'not json'); }
             const who = m?.t === 'auth' ? devices.fromToken(m.token) : null;
             if (!who || !fnReg.takeTicket(m.ticket, who.device.id, name)) { auth.recordFailure(req, 'device terminal'); return ws.close(4401, 'bad token or ticket (call shell.attach first)'); }
-            device = who.device; clearTimeout(t); devices.attach(device.id, ws);
+            device = who.device; clearTimeout(t); devices.attach(device.id, ws); rootAtAttach = fnReg.shellActsAsRoot(name);
             try { proc = await shells.attach(name, m.cols, m.rows); } catch (err) { try { ws.send(JSON.stringify({ type: 'error', message: err.message })); } catch { /* closing */ } return ws.close(1008, String(err.message).slice(0, 100)); }
             audit.record('activity', 'app-terminal', { actor: `device ${device.name}`, id: device.id, via: 'app', what: `terminal on shell ${name} (${shells.shellMeta(name)?.runAs || 'root'})` });
             log('ws', `device ${device.name} attached to "${name}"`);
@@ -1695,6 +1707,9 @@ function appTerminal(ws, req, name) {
         }
         if (!devices.get(device.id)) return ws.close(4001, 'device removed');
         if (!proc) return;
+        // The shell gained a standing root grant after this terminal was opened with the confirm key: typing now could
+        // run as root, which needs approve + root. Close it; attaching again asks for that.
+        if (!rootAtAttach && fnReg.shellActsAsRoot(name)) return ws.close(4403, 'this shell can now run as root: open the terminal again (needs approval)');
         if (isBinary) { proc.write(raw.toString('utf8')); return; }
         let msg; try { msg = JSON.parse(raw.toString('utf8')); } catch { return; }
         if (msg.type === 'input' && typeof msg.data === 'string') proc.write(msg.data);

@@ -1,7 +1,11 @@
 // Finance and its agents: chat, sorting the "to check" list, and reading email (receipts, bill notices, pay-later
 // agreements) through the agent's own connectors (Gmail, Outlook) when its Claude account has them.
 //
-// Agents run one-shot as the agent user in /Finance with the finance tools only. They never see the ledger, the keys
+// Agents run one-shot as the agent user in /Finance with the finance tools only, enforced (2.44), not just asked for:
+// no built-in tools (no shell, no web), no bypassed permissions, and each job gets only its own tools (JOB_TOOLS),
+// checked again by the server on every call. The email job reads text anyone can write, so it can only save what it
+// found: it cannot search or summarise the ledger.
+// They never see the ledger, the keys
 // or the log (all the service's own, mode 0600): everything goes through the tools, which only read or make the small
 // changes a person could make (place a merchant, tag a line, save a receipt). Nothing an agent does moves money.
 //
@@ -20,10 +24,36 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 const BACKOFF = [3600_000, 3 * 3600_000, 6 * 3600_000, 12 * 3600_000];
 
 // ---------- jobs ----------
+// Shell name prefix → the finance tools that job may call (the server refuses the rest, whatever the agent asks).
+export const JOB_TOOLS = {
+    'fin-mail': ['save_receipt', 'save_bill_notice', 'save_paylater', 'connectors', 'job_progress', 'job_done'],
+    'fin-sort': ['categories', 'to_check', 'place_merchant', 'tag', 'search', 'job_progress', 'job_done'],
+    // The price checker: web search, and only the names and identifiers of funds held by units. It never sees the ledger.
+    'fin-price': ['price_list', 'save_price', 'job_progress', 'job_done'],
+    // Writing up lines from the person's own words: only those lines, the categories, and saving the write-up.
+    'fin-desc': ['notes_to_tidy', 'categories', 'describe_line', 'job_progress', 'job_done'],
+    'fin-chat': ['summary', 'search', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'job_progress', 'job_done'],
+};
+export const jobOfShell = name => Object.keys(JOB_TOOLS).find(p => String(name || '').startsWith(p + '-')) || null;
+// Read-only tools of the Claude app's Gmail connector: the only connector tools the email job is allowed.
+export const MAIL_READ_TOOLS = ['search_threads', 'get_thread', 'get_message', 'list_labels'].map(t => `mcp__claude_ai_Gmail__${t}`);
+export const MAIL_WRITE_TOOLS = ['send_message', 'create_draft', 'update_draft', 'delete_draft', 'reply', 'forward', 'trash_message', 'trash_thread', 'label_message', 'label_thread', 'create_label', 'delete_label', 'update_label', 'update_message_labels', 'mark_message_spam', 'mark_thread_spam', 'download_gmail_attachment'].map(t => `mcp__claude_ai_Gmail__${t}`);
+// Flags for a Finance one-shot (Claude Code): replaces --dangerously-skip-permissions. In print mode a tool that is
+// not allowed is refused (there is no one to ask). --tools '' removes every built-in tool (Bash, WebFetch, WebSearch,
+// file tools). Only the email job loads other MCP servers (it needs the mail connector), and of those only the
+// Gmail read tools are allowed; its write tools are refused outright.
+export function lockedFlags(name) {
+    const job = jobOfShell(name); if (!job) return null;
+    const mail = job === 'fin-mail', web = job === 'fin-price';
+    const allow = [...JOB_TOOLS[job].map(t => `mcp__finance__${t}`), ...(mail ? MAIL_READ_TOOLS : []), ...(web ? ['WebSearch', 'WebFetch'] : [])];
+    return `--permission-mode default --tools '${web ? 'WebSearch,WebFetch' : ''}' --mcp-config '{"mcpServers":{"finance":{"command":"plato-mcp","args":["finance"]}}}'${mail ? '' : ' --strict-mcp-config'} --allowedTools '${allow.join(',')}'${mail ? ` --disallowedTools '${MAIL_WRITE_TOOLS.join(',')}'` : ''}`;
+}
 export const JOBS = {
     categorise: { title: 'Sort the lines Finance could not place', resumable: true },
     email: { title: 'Read email for receipts, bills and pay-later agreements', resumable: true },
     chat: { title: 'Answer in the chat', resumable: false },
+    prices: { title: 'Check fund and share prices', resumable: false },
+    describe: { title: 'Write up lines from your notes', resumable: true },
 };
 export const job = kind => readJson(A('agent', `${kind}.json`), { kind, status: 'idle' });
 const saveJob = j => writeJson(A('agent', `${j.kind}.json`), j);
@@ -33,7 +63,7 @@ export async function start(kind, prompt, { by = 'phone', fresh = false } = {}) 
     if (!runner) throw httpError(503, 'Agents are not available on this box (the agent user is not set up).');
     const j = job(kind);
     if (j.status === 'running' && j.shell && alive(j.shell)) throw httpError(409, 'That is already running.');
-    const shell = await runner(prompt, kind === 'categorise' ? 'fin-sort' : kind === 'email' ? 'fin-mail' : 'fin-chat');
+    const shell = await runner(prompt, { categorise: 'fin-sort', email: 'fin-mail', prices: 'fin-price', describe: 'fin-desc' }[kind] || 'fin-chat');
     const next = { kind, status: 'running', shell, started: Date.now(), by, cursor: fresh ? null : j.cursor ?? null, attempts: j.status === 'paused' ? (j.attempts || 0) + 1 : 0, summary: null, note: null };
     saveJob(next); return next;
 }

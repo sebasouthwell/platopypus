@@ -31,9 +31,16 @@ export async function convertPending(home) {
     const need = S.all('SELECT currency, MIN(booked) a, MAX(booked) b FROM tx WHERE currency != ? AND fx IS NULL GROUP BY currency', home);
     let n = 0;
     for (const g of need) {
-        try { await load(g.currency, home, g.a, ymd(new Date())); } catch { continue; }
+        try { await load(g.currency, home, g.a, ymd(new Date())); } catch { /* offline: the nearest known rate below, for now */ }
         const rows = S.all('SELECT id, amount, booked FROM tx WHERE currency = ? AND fx IS NULL', g.currency);
-        S.tx(() => { for (const t of rows) { const rate = cached(g.currency, home, t.booked); if (rate) { S.run('UPDATE tx SET amount_home = ?, fx = ? WHERE id = ?', Math.round(t.amount * rate), rate, t.id); n++; } } });
+        S.tx(() => { for (const t of rows) {
+            const rate = cached(g.currency, home, t.booked);
+            if (rate) { S.run('UPDATE tx SET amount_home = ?, fx = ? WHERE id = ?', Math.round(t.amount * rate), rate, t.id); n++; continue; }
+            // No rate for that day yet: the nearest known rate is far closer than counting it one to one. The line stays
+            // pending (fx empty), so its own day's rate replaces this once it can be fetched.
+            const near = S.get('SELECT rate FROM fx WHERE ccy = ? AND home = ? ORDER BY ABS(julianday(day) - julianday(?)) LIMIT 1', g.currency, home, t.booked)?.rate;
+            if (near) S.run('UPDATE tx SET amount_home = ? WHERE id = ?', Math.round(t.amount * near), t.id);
+        } });
     }
     return n;
 }

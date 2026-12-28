@@ -57,9 +57,12 @@ const ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const RESERVED = new Set(['PATH', 'HOME', 'SHELL', 'USER', 'TERM', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'PORTHOLE_TOKEN', 'NODE_OPTIONS']);
 const toEnv = s => String(s).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, '_$1').slice(0, 64);
 // The project folders an entry reaches ([] for general). Entries saved before 2.36 have only `scope`.
-export const projectsOf = it => it.scope === 'general' ? [] : (Array.isArray(it.projects) && it.projects.length ? it.projects : [it.scope]);
-const appliesTo = (it, rel) => it.scope === 'general' || projectsOf(it).includes(rel);
-const sameReach = (a, b) => (a.scope === 'general' && b.scope === 'general') || projectsOf(a).some(p => projectsOf(b).includes(p));
+// Scope "app" (2.44): only PlatOpypus reads the entry, for the apps listed in `apps`; it reaches no shell or project.
+export const projectsOf = it => it.scope === 'general' || it.scope === 'app' ? [] : (Array.isArray(it.projects) && it.projects.length ? it.projects : [it.scope]);
+const appliesTo = (it, rel) => it.scope !== 'app' && (it.scope === 'general' || projectsOf(it).includes(rel));
+const sameReach = (a, b) => a.scope !== 'app' && b.scope !== 'app' && ((a.scope === 'general' && b.scope === 'general') || projectsOf(a).some(p => projectsOf(b).includes(p)));
+const APP_RE = /^[a-z][a-z0-9-]{1,30}$/;
+const appsOf = body => [...new Set((Array.isArray(body.apps) ? body.apps : []).map(String).filter(a => APP_RE.test(a)))].slice(0, 8);
 const hintOf = v => { const s = String(v || '').trim(); return s.length <= 6 ? '••••' : `••••${s.slice(-4)}`; };
 
 // ---------- normalisation (v1 single-value items → v2 shape) ----------
@@ -93,9 +96,9 @@ function publicView(raw) {
     try { missing = (fieldsFor(it.style) || []).filter(d => !d.derived && !d.optional && !(d.name in (it.fields || {}))); } catch { /* legacy style */ }
     return {
         id: it.id, name: it.name, provider: it.provider, title: it.title || it.name, style: it.style, prefix: it.prefix,
-        scope: it.scope, projects: projectsOf(it), notes: it.notes || '', inShells: it.scope === 'general' && !!it.inShells, created: it.created, updated: it.updated, lastUsed: it.lastUsed || null,
+        scope: it.scope, projects: projectsOf(it), apps: it.apps || [], appOnly: it.scope === 'app', shareable: !!byKey[it.provider]?.shareable, lastUsedBy: it.lastUsedBy || {}, notes: it.notes || '', inShells: it.scope === 'general' && !!it.inShells, created: it.created, updated: it.updated, lastUsed: it.lastUsed || null,
         fields: [
-            ...fieldNames.map(f => ({ name: f, env: envNameFor(it, f), label: it.labels?.[f] || f, secret: (it.secretFields || []).includes(f), hint: (it.secretFields || []).includes(f) ? hintOf(safeDecrypt(it.fields[f])) : safeDecrypt(it.fields[f]) })),
+            ...fieldNames.map(f => ({ name: f, env: envNameFor(it, f), label: it.labels?.[f] || f, secret: (it.secretFields || []).includes(f), hint: (it.secretFields || []).includes(f) || it.scope === 'app' ? hintOf(safeDecrypt(it.fields[f])) : safeDecrypt(it.fields[f]) })),
             ...missing.map(d => ({ name: d.name, env: envNameFor(it, d.name), label: d.label, secret: !!d.secret, hint: '', missing: true })),
         ],
         incomplete: missing.map(d => d.label),
@@ -125,6 +128,7 @@ function validateScope(scope) {
 const MAX_PROJECTS = 20;
 // body.projects (a list) or body.scope ("general", one folder, or a list) → { scope, projects }.
 function resolveScope(body) {
+    if (body.scope === 'app') { if (!appsOf(body).length) throw httpError(400, 'An app-only entry says which app uses it.'); return { scope: 'app', projects: [] }; }
     const list = Array.isArray(body.projects) ? body.projects : Array.isArray(body.scope) ? body.scope : null;
     if (!list) { const s = validateScope(body.scope); return { scope: s, projects: s === 'general' ? [] : [s] }; }
     const ps = [...new Set(list.map(validateScope).filter(s => s !== 'general'))];
@@ -132,6 +136,8 @@ function resolveScope(body) {
     if (ps.length > MAX_PROJECTS) throw httpError(400, `At most ${MAX_PROJECTS} projects per credential.`);
     return { scope: ps[0], projects: ps };
 }
+// Bank and broker keys an app uses stay "App only"; only services marked shareable (e.g. job sites) may also reach projects.
+function keepAppOnly(it) { if ((it.apps || []).length && it.scope !== 'app' && !byKey[it.provider]?.shareable) throw httpError(403, `${byKey[it.provider]?.title || 'This key'} stays App only: no shell or agent gets it.`); }
 function clash(db, item) {
     for (const existing of db.items.map(normalise)) {
         if (existing.id === item.id || !sameReach(existing, item)) continue;
@@ -152,7 +158,7 @@ export function create(body) {
     const name = String(body.name || svc.title).trim().slice(0, 80);
     const prefix = toEnv(body.prefix || svc.env);
     if (!ENV_RE.test(prefix) || RESERVED.has(prefix)) throw httpError(400, 'Environment prefix: UPPER_SNAKE_CASE.');
-    const { scope, projects } = resolveScope(body);
+    const { scope, projects } = resolveScope({ ...body, apps: appsOf(body).length ? body.apps : (svc.apps || []) });
     const fields = {}, secretFields = [], labels = {};
     for (const d of defs) {
         const v = body.fields?.[d.name];
@@ -188,11 +194,13 @@ export function create(body) {
         fields.scopes = encrypt(oauth.scopes); labels.scopes = 'Scopes';
     }
     const db = load();
-    const item = { id: crypto.randomBytes(8).toString('hex'), provider: svc.key, title: svc.title, style, name, prefix, scope, projects, inShells: scope === 'general' && !!body.inShells, notes: String(body.notes || '').slice(0, 500), fields, secretFields, labels, envMap, oauth, created: Date.now(), updated: Date.now() };
+    const item = { id: crypto.randomBytes(8).toString('hex'), provider: svc.key, title: svc.title, style, name, prefix, scope, projects, apps: appsOf(body).length ? appsOf(body) : scope === 'app' ? (svc.apps || []) : [], inShells: scope === 'general' && !!body.inShells, notes: String(body.notes || '').slice(0, 500), fields, secretFields, labels, envMap, oauth, created: Date.now(), updated: Date.now() };
+    if (scope === 'app' && !item.apps.length) throw httpError(400, 'An app-only entry says which app uses it.');
+    keepAppOnly(item);
     // Avoid two entries exporting the same variable into the same shell.
     clash(db, item);
     db.items.push(item); save(db);
-    log('vault', `added ${svc.key}/${style} "${name}" (${prefix}_*, ${scope === 'general' ? 'general' : `project${projects.length > 1 ? 's' : ''} ${projects.join(', ')}`})`);
+    log('vault', `added ${svc.key}/${style} "${name}" (${prefix}_*, ${scope === 'app' ? `app only: ${item.apps.join(', ')}` : scope === 'general' ? 'general' : `project${projects.length > 1 ? 's' : ''} ${projects.join(', ')}`})`);
     return publicView(item);
 }
 
@@ -207,7 +215,7 @@ function createLegacy(body) {
     const { scope, projects } = resolveScope(body);
     const db = load();
     if (db.items.map(normalise).some(i => sameReach(i, { scope, projects }) && Object.keys(i.fields).some(f => envNameFor(i, f) === envName))) throw httpError(409, `${envName} already exists in that scope.`);
-    const item = { id: crypto.randomBytes(8).toString('hex'), provider, title: name, style: 'custom', name, prefix: null, scope, projects, notes: String(body.notes || '').slice(0, 500), fields: { value: encrypt(value) }, secretFields: ['value'], labels: { value: name }, envMap: { value: envName }, oauth: null, created: Date.now(), updated: Date.now(), kind: body.kind || 'api_key' };
+    const item = { id: crypto.randomBytes(8).toString('hex'), provider, title: name, style: 'custom', name, prefix: null, scope, projects, apps: appsOf(body), notes: String(body.notes || '').slice(0, 500), fields: { value: encrypt(value) }, secretFields: ['value'], labels: { value: name }, envMap: { value: envName }, oauth: null, created: Date.now(), updated: Date.now(), kind: body.kind || 'api_key' };
     db.items.push(item); save(db);
     log('vault', `added ${provider}/${envName} (legacy form, scope ${scope})`);
     return publicView(item);
@@ -220,7 +228,8 @@ export function update(id, body) {
     const it = normalise(db.items[idx]);
     if (body.name) it.name = String(body.name).trim().slice(0, 80);
     if (body.notes !== undefined) it.notes = String(body.notes).slice(0, 500);
-    if (body.scope !== undefined || body.projects !== undefined) { const r = resolveScope(body); it.scope = r.scope; it.projects = r.projects; clash(db, it); }
+    if (body.apps !== undefined) it.apps = appsOf(body);
+    if (body.scope !== undefined || body.projects !== undefined) { const r = resolveScope({ ...body, apps: body.apps ?? it.apps }); it.scope = r.scope; it.projects = r.projects; keepAppOnly(it); clash(db, it); }
     if (body.inShells !== undefined) it.inShells = !!body.inShells && it.scope === 'general';
     if (body.prefix && it.prefix) { const p = toEnv(body.prefix); if (!ENV_RE.test(p) || RESERVED.has(p)) throw httpError(400, 'Bad prefix.'); it.prefix = p; }
     if (body.envName && it.envMap?.value) { if (!ENV_RE.test(body.envName) || RESERVED.has(body.envName)) throw httpError(400, 'Bad environment name.'); it.envMap.value = body.envName; }
@@ -257,6 +266,7 @@ export async function reveal(id, who = '', field = null) {
     const raw = db.items.find(i => i.id === id);
     if (!raw) throw httpError(404, 'No such credential.');
     const it = normalise(raw);
+    if (it.scope === 'app') throw httpError(403, 'App-only keys are not shown: only PlatOpypus uses them. Replace the value instead (Edit).');
     await refreshIfNeeded(it, db);
     it.lastUsed = Date.now(); save(db);
     const out = {};
@@ -278,6 +288,24 @@ export function valuesOf(id) {
     return { id: it.id, name: it.name, provider: it.provider, style: it.style, scope: it.scope, projects: projectsOf(it), fields };
 }
 
+// An app's own key (server use only, never an API route): the entry for this provider the app may use (app-only for
+// it, or shared and listing it), as decrypted fields. Notes the use (last used by this app) and audits it once a day.
+export function forApp(app, provider) {
+    const db = load(); const raw = db.items.find(i => i.provider === provider && (i.apps || []).includes(app)); if (!raw) return null;
+    const it = normalise(raw); const fields = {}; for (const f of Object.keys(it.fields || {})) fields[f] = safeDecrypt(it.fields[f]);
+    const last = (raw.lastUsedBy || {})[app] || 0; raw.lastUsedBy = { ...(raw.lastUsedBy || {}), [app]: Date.now() }; raw.lastUsed = Date.now(); save(db);
+    if (Date.now() - last > 864e5) record('credential', 'vault-app-use', { actor: `app:${app}`, what: it.name, names: Object.keys(fields), project: null });
+    return { id: it.id, name: it.name, provider: it.provider, style: it.style, scope: it.scope, fields };
+}
+// Environment-style values of every entry an app may use (its app-only entries and shared ones listing it), for
+// apps that work with variable names (Job Hunt). Server use only.
+export function envForApp(app) {
+    const env = {};
+    for (const raw of load().items) { if (!(raw.apps || []).includes(app)) continue; const it = normalise(raw); for (const f of Object.keys(it.fields || {})) env[envNameFor(it, f)] = safeDecrypt(it.fields[f]); }
+    return env;
+}
+// Whether an app has a usable entry for a provider (no values).
+export function hasForApp(app, provider) { const it = load().items.find(i => i.provider === provider && (i.apps || []).includes(app)); if (!it) return null; const v = publicView(it); return { id: v.id, name: v.name, incomplete: v.incomplete, scope: v.scope, lastUsed: (it.lastUsedBy || {})[app] || null }; }
 // Environment variables for a shell starting in `cwd` (absolute): general + entries that list this project.
 // project: 'exact' → general + entries listing the project whose folder is exactly `cwd` (vault get, live services);
 //          'none'  → general only.

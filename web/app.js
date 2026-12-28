@@ -2963,7 +2963,7 @@ async function loadMore() {
     api('/api/github/account').then(g => { $('#more-github-sub').textContent = g.connected ? `@${g.login} · connected` : 'Not connected'; }).catch(() => {});
     api('/api/creds').then(cl => { $('#more-creds-sub').textContent = cl.length ? `${cl.length} shared · ${cl.filter(c => c.service?.live).length} live` : 'Logins agents handed to you'; }).catch(() => {});
     const v = await api('/api/vault').catch(() => []);
-    $('#more-vault-sub').textContent = v.length ? `${v.length} token${v.length === 1 ? '' : 's'} · ${v.filter(t => t.scope === 'general').length} general, ${v.filter(t => t.scope !== 'general').length} project` : 'No tokens yet';
+    $('#more-vault-sub').textContent = v.length ? `${v.length} token${v.length === 1 ? '' : 's'} · ${[[v.filter(t => t.scope === 'general').length, 'general'], [v.filter(t => t.scope !== 'general' && t.scope !== 'app').length, 'project'], [v.filter(t => t.scope === 'app').length, 'app only']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(', ')}` : 'No tokens yet';
     const conn = (ico, title, val, cls = '') => `<div class="row"><span class="ico ${cls}">${icon(ico)}</span><div class="main"><div class="title">${title}</div></div><div class="kv">${val}</div></div>`;
     $('#box-conn').innerHTML = [
         conn('network', 'Tailscale', s.tailscale.installed ? (s.tailscale.online ? esc(s.tailscale.dnsName || s.tailscale.ips?.[0] || 'online') : esc(s.tailscale.backend || 'offline')) : 'not installed'),
@@ -3220,36 +3220,75 @@ async function loadCredsPage() {
 }
 const loadSharedSection = loadCredsPage; // older call sites
 
+// ---- Vault ↔ apps: which apps and box features use which keys (GET /api/vault/usage) ----
+let vaultUsage = { byItem: {}, waiting: [], owners: [] }, vaultOpenId = null;
+const ownerTitle = o => vaultUsage.owners.find(x => x.owner === o)?.title || ({ finance: 'Finance', jobs: 'Job Hunt' }[o] || o);
+const usesOf = id => { const seen = new Set(); return (vaultUsage.byItem[id] || []).filter(u => !seen.has(u.owner + u.key) && seen.add(u.owner + u.key)); };
+const appChips = id => { const seen = new Set(); return (vaultUsage.byItem[id] || []).filter(u => !seen.has(u.owner) && seen.add(u.owner)).map(u => `<span class="vk-app" title="Used by ${esc(u.title)}">${icon(u.icon || 'key')}${esc(u.title)}</span>`).join(''); };
+async function refreshVaultUsage() { try { vaultUsage = await api('/api/vault/usage'); } catch { /* keep the last */ } return vaultUsage; }
+// Open the page (and tab) of an app or box feature that uses a key.
+function openOwner(page) {
+    if (!page) return;
+    go(page.go || 'apps');
+    if (!page.push) return;
+    push(page.push);
+    if (page.tab && page.push === 'finance') financeUI().then(m => m.load(page.tab)).catch(() => {});
+    if (page.tab && page.push === 'jobs') jobsUI().then(m => m.loadJobs(page.tab)).catch(() => {});
+}
+// Open the Vault at one entry (its sheet), e.g. from an app's key list.
+function openVaultItem(id) { vaultOpenId = id; go('more'); push('vault'); }
+// The add form for an app's key, prefilled (service, "App only: <app>"); `back` runs after saving.
+async function addAppKey(provider, owner, back = null) {
+    const cat = await getCatalog().catch(ex => { toast(ex.message, true); return null; }); if (!cat) return;
+    const svc = cat.services.find(s => s.key === provider); if (!svc) { toast('That service is missing from the catalogue.', true); return; }
+    if (!vaultUsage.owners.length) await refreshVaultUsage();
+    afterVaultSave = back;
+    credentialForm(svc, cat, null, { app: owner, appTitle: ownerTitle(owner), back: !!back });
+}
 async function loadVault() {
-    const items = await api('/api/vault');
+    const [items] = await Promise.all([api('/api/vault'), refreshVaultUsage()]);
     $('#vault-empty').hidden = items.length > 0;
     const groups = new Map();
-    for (const t of items) { const ps = t.projects?.length ? t.projects : [t.scope]; const k = t.scope === 'general' ? 'General · any folder, on request' : `${ps.length > 1 ? 'Projects' : 'Project'} · ${ps.join(', ')}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+    for (const t of items.filter(x => x.scope === 'app')) { const k = 'App only · never in a shell'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+    for (const t of items.filter(x => x.scope !== 'app')) { const ps = t.projects?.length ? t.projects : [t.scope]; const k = t.scope === 'general' ? 'General · any folder, on request' : `${ps.length > 1 ? 'Projects' : 'Project'} · ${ps.join(', ')}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
     $('#vault-list').innerHTML = '';
     $('#vault-list').insertAdjacentHTML('afterend', '');
     const host = $('#vault-list').parentElement;
     $$('.vault-group', host).forEach(e => e.remove());
+    // Apps waiting for a key: needed ones one per row; optional ones as one row per app with a chip per key.
+    const wait = vaultUsage.waiting || []; const need = wait.filter(w => !w.optional); const opt = new Map();
+    for (const w of wait.filter(x => x.optional)) { if (!opt.has(w.owner)) opt.set(w.owner, []); opt.get(w.owner).push(w); }
+    if (wait.length) $('#vault-list').insertAdjacentHTML('beforebegin', `<div class="vault-group vk-wait"><h2 class="section">Apps waiting for a key</h2><div class="list">
+        ${need.map(w => `<div class="row plain"><span class="ico flare">${icon(w.icon || 'key')}</span><div class="main"><div class="title">${esc(w.title)}: ${esc(w.keyTitle)}</div><div class="sub">${esc(w.purpose)}</div></div><button class="pill" data-addkey="${esc(w.owner)}|${esc(w.provider)}">${icon('plus')}Add</button></div>`).join('')}
+        ${[...opt].map(([o, ws]) => `<div class="row plain"><span class="ico brass">${icon(ws[0].icon || 'key')}</span><div class="main"><div class="title">${esc(ws[0].title)} can also use</div><div class="vk-chips">${ws.map(w => `<button class="vk-add" data-addkey="${esc(o)}|${esc(w.provider)}" title="${esc(w.purpose)}">${icon('plus')}${esc(w.keyTitle)}</button>`).join('')}</div></div></div>`).join('')}
+    </div></div>`);
     for (const [label, list] of groups) {
         $('#vault-list').insertAdjacentHTML('beforebegin', `<div class="vault-group"><h2 class="section">${esc(label)}</h2><div class="list">${list.map(t => `
             <button class="row" data-id="${t.id}"><span class="ico ${t.oauth ? (t.oauth.connected ? 'kelp' : 'flare') : 'brass'}">${icon(t.oauth ? 'link' : 'key')}</span>
-              <div class="main"><div class="title">${esc(t.name)}<span class="tag brass">${esc(t.title || t.provider)}</span>${t.oauth ? `<span class="tag ${t.oauth.connected ? '' : 'dim'}">${t.oauth.connected ? 'connected' : 'not connected'}</span>` : ''}${t.incomplete?.length ? `<span class="tag" style="color:var(--flare)">incomplete</span>` : ''}${t.inShells ? '<span class="tag" style="color:var(--flare)">in new shells</span>' : ''}</div>
-                <div class="sub mono">${esc(t.fields.filter(f => !f.missing).map(f => f.env).join(' · '))}${t.incomplete?.length ? ` · missing ${esc(t.incomplete.join(', '))}` : ''}</div></div>
+              <div class="main"><div class="title vk-title">${esc(t.name)}${String(t.name).toLowerCase().startsWith(String(t.title || t.provider).toLowerCase().split(' (')[0]) ? '' : `<span class="tag brass">${esc(t.title || t.provider)}</span>`}${t.oauth ? `<span class="tag ${t.oauth.connected ? '' : 'dim'}">${t.oauth.connected ? 'connected' : 'not connected'}</span>` : ''}${t.incomplete?.length ? `<span class="tag" style="color:var(--flare)">incomplete</span>` : ''}${t.inShells ? '<span class="tag" style="color:var(--flare)">in new shells</span>' : ''}</div>
+                <div class="sub mono">${t.scope === 'app' ? '' : esc(t.fields.filter(f => !f.missing).map(f => f.env).join(' · '))}${t.incomplete?.length ? `${t.scope === 'app' ? '' : ' · '}missing ${esc(t.incomplete.join(', '))}` : ''}</div>${appChips(t.id) ? `<div class="vk-chips">${appChips(t.id)}</div>` : ''}</div>
               ${icon('more_h', 'i chev')}</button>`).join('')}</div></div>`);
     }
-    $$('.vault-group .row').forEach(r => r.onclick = () => vaultMenu(items.find(i => i.id === r.dataset.id)));
+    $$('.vault-group .row[data-id]').forEach(r => r.onclick = () => vaultMenu(items.find(i => i.id === r.dataset.id)));
+    $$('[data-addkey]', host).forEach(b => b.onclick = () => { const [o, pr] = b.dataset.addkey.split('|'); addAppKey(pr, o, null); });
+    if (vaultOpenId) { const t = items.find(i => i.id === vaultOpenId); vaultOpenId = null; if (t) vaultMenu(t); }
     const q = new URLSearchParams(location.search);
     if (q.get('oauth')) { toast(q.get('oauth') === 'connected' ? `Connected ${q.get('name') || ''}` : `Connection failed: ${q.get('error') || ''}`, q.get('oauth') !== 'connected'); history.replaceState(null, '', '/'); }
 }
 
 function vaultMenu(t) {
+    const app = t.scope === 'app'; const uses = usesOf(t.id);
     const { panel, close } = openDialog(`<h2>${esc(t.name)}</h2>
-        <p class="muted">${esc(t.title || t.provider)} · ${esc(t.style)} · ${t.scope === 'general' ? 'any folder' : 'only from ' + esc((t.projects?.length ? t.projects : [t.scope]).join(', '))}${t.oauth?.expiresAt ? `<br>token ${t.oauth.expiresAt > Date.now() ? 'expires in ' + fmtIn(t.oauth.expiresAt) : 'expired (refreshes on use)'}` : ''}${t.notes ? '<br>' + esc(t.notes) : ''}</p>
-        <div class="list" style="margin-bottom:10px">${t.fields.map(f => `<div class="row plain" style="min-height:40px;padding:8px 10px"><div class="main"><div class="title mono" style="font-size:13px">${esc(f.env)}</div><div class="sub">${esc(f.label)} · ${f.secret ? esc(f.hint) : esc(f.hint || '—')}</div></div><button class="pill" data-rv="${esc(f.name)}" style="padding:6px 10px">${icon('copy')}</button></div>`).join('')}</div>
+        <p class="muted">${esc(t.title || t.provider)} · ${esc(t.style)} · ${app ? `App only: ${esc((t.apps || []).map(ownerTitle).join(', '))}` : t.scope === 'general' ? 'any folder' : 'only from ' + esc((t.projects?.length ? t.projects : [t.scope]).join(', '))}${t.oauth?.expiresAt ? `<br>token ${t.oauth.expiresAt > Date.now() ? 'expires in ' + fmtIn(t.oauth.expiresAt) : 'expired (refreshes on use)'}` : ''}${t.notes ? '<br>' + esc(t.notes) : ''}</p>
+        <div class="list" style="margin-bottom:10px">${t.fields.map(f => `<div class="row plain" style="min-height:40px;padding:8px 10px"><div class="main"><div class="title mono" style="font-size:13px">${esc(f.env)}</div><div class="sub">${esc(f.label)} · ${f.secret ? esc(f.hint) : esc(f.hint || '—')}</div></div>${app ? '' : `<button class="pill" data-rv="${esc(f.name)}" style="padding:6px 10px">${icon('copy')}</button>`}</div>`).join('')}</div>
+        ${app ? `<p class="sub vk-note">${icon('lock')}Only PlatOpypus reads this, for ${esc((t.apps || []).map(ownerTitle).join(', '))}. No shell or agent gets it, and it is not shown here: replace it if it changes.</p>` : ''}
+        ${uses.length ? `<div class="vk-h">Used by</div><div class="list" style="margin-bottom:10px">${uses.map((u, i) => `<div class="row plain vk-use"><span class="ico">${icon(u.icon || 'key')}</span><div class="main"><div class="title">${esc(u.title)}</div><div class="sub" style="white-space:normal">${esc(u.keyTitle)}${u.line ? ` · ${esc(u.line)}` : ''}${u.lastUsed ? ` · used ${fmtAgo(u.lastUsed)}` : ''}</div></div>${u.canCheck ? `<button class="pill" data-check="${i}">Check</button>` : ''}${u.page ? `<button class="pill" data-open="${i}">Open</button>` : ''}</div>`).join('')}</div>` : ''}
+        ${t.apps?.length && t.shareable ? `<div class="list vk-share" style="margin-bottom:10px"><div class="row"><div class="main"><div class="title">Also let projects use it</div><div class="sub" style="white-space:normal">${app ? `Off: only ${esc(t.apps.map(ownerTitle).join(', '))} uses it. Turn on to let agents in chosen projects use it as well.` : `On: ${esc(t.scope === 'general' ? 'any folder, on request' : (t.projects || []).join(', '))} can use it too.`}</div></div><button class="switch" role="switch" aria-checked="${app ? 'false' : 'true'}" data-share aria-label="Also let projects use it"><span></span></button></div></div>` : ''}
         ${t.scope === 'general' ? `<div class="list" style="margin-bottom:10px"><div class="row"><div class="main"><div class="title">Put into new shells</div><div class="sub" style="white-space:normal">${t.inShells ? 'On: every new shell starts with it in its environment. Uses after that are not logged.' : 'Off: agents fetch it when needed with <span class="mono">vault run</span> or <span class="mono">vault get</span>, and each use is in the audit log.'}</div></div><button class="switch ${t.inShells ? 'on' : ''}" data-inshells role="switch" aria-checked="${!!t.inShells}" aria-label="Put into new shells"><span></span></button></div></div>` : ''}
         <div class="menu">
           ${t.oauth ? `<button data-a="connect">${icon('link')}${t.oauth.connected ? 'Reconnect account' : 'Connect account'}</button>${t.oauth.connected ? `<button data-a="refresh">${icon('refresh')}Refresh token now</button>` : ''}` : ''}
-          <button data-a="reveal">${icon('eye')}Reveal all</button>
-          <button data-a="edit">${icon('edit')}Edit values / scope</button>
+          ${app ? '' : `<button data-a="reveal">${icon('eye')}Reveal all</button>`}
+          <button data-a="edit">${icon('edit')}${app ? 'Replace value' : 'Edit values / scope'}</button>
           <button data-a="remove" class="danger">${icon('trash')}Delete</button>
         </div>`);
     const sw = $('[data-inshells]', panel);
@@ -3258,6 +3297,21 @@ function vaultMenu(t) {
         if (on && !(await confirmDialog({ title: `Put ${t.name} into every new shell?`, text: 'Each new shell, and every agent in it, will have this value in its environment from the start. PlatOpypus logs that once, when the shell starts; uses after that cannot be seen.', action: 'Put into new shells', danger: true }))) return vaultMenu(t);
         try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { inShells: on } }); t.inShells = on; toast(on ? 'New shells will get it' : 'New shells will not get it; running shells keep theirs until they end'); loadVault(); vaultMenu(t); }
         catch (ex) { toast(ex.message, true); }
+    };
+    $$('[data-open]', panel).forEach(b => b.onclick = () => { close(); openOwner(uses[+b.dataset.open].page); });
+    $$('[data-check]', panel).forEach(b => b.onclick = async () => {
+        const u = uses[+b.dataset.check]; b.disabled = true; b.textContent = 'Checking…';
+        try { const r = await api('/api/vault/check', { method: 'POST', body: { owner: u.owner, key: u.key } }); toast(r.text, !r.ok); } catch (ex) { toast(ex.message, true); }
+        b.disabled = false; b.textContent = 'Check';
+    });
+    const shareSw = $('[data-share]', panel);
+    if (shareSw) shareSw.onclick = async () => {
+        if (!app) { try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { scope: 'app' } }); toast(`Back to App only: ${t.apps.map(ownerTitle).join(', ')}`); close(); loadVault(); } catch (ex) { toast(ex.message, true); } return; }
+        close();
+        const d = openDialog(`<h2>${icon('folder')}Also let projects use ${esc(t.name)}</h2><p class="muted">${esc(t.apps.map(ownerTitle).join(', '))} keeps using it. Agents in these projects can use it too (each use is logged).</p><div id="sh-projects"></div>
+            <div class="buttons"><button class="primary" data-ok>Share with these projects</button><button data-close>Cancel</button></div>`);
+        const pick = mountProjectList(d.panel, 'sh'); pick?.show?.();
+        $('[data-ok]', d.panel).onclick = async () => { const projects = pick.get(); if (!projects.length) { toast('Add at least one project.', true); return; } try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { projects } }); d.close(); toast('Shared'); loadVault(); } catch (ex) { toast(ex.message, true); } };
     };
     $$('[data-rv]', panel).forEach(b => b.onclick = async () => { try { const r = await api(`/api/vault/${t.id}/reveal`, { method: 'POST', body: { field: b.dataset.rv } }); await copyText(Object.values(r.values)[0], 'Copied'); } catch (ex) { toast(ex.message, true); } });
     $$('[data-a]', panel).forEach(b => b.onclick = async () => {
@@ -3382,7 +3436,8 @@ function mountProjectList(panel, pfx, initial = []) {
     return { get: () => [...list], show: () => { host.hidden = false; }, hide: () => { host.hidden = true; } };
 }
 
-function credentialForm(svc, cat, styleKey = null) {
+function credentialForm(svc, cat, styleKey = null, opts = {}) {
+    const forApps = opts.app ? [opts.app] : (svc.apps || []); const appMode = forApps.length > 0;
     const style = styleKey || svc.styles[0];
     const def = cat.styles[style];
     const isOAuth = style === 'oauth2';
@@ -3392,31 +3447,44 @@ function credentialForm(svc, cat, styleKey = null) {
         ${svc.note ? `<p class="muted">${esc(svc.note)}</p>` : ''}${svc.docs ? `<p class="muted"><a href="${esc(svc.docs)}" target="_blank" rel="noopener">Where to get it ↗</a></p>` : ''}
         ${svc.styles.length > 1 ? `<div class="field"><label>Auth style</label><div class="choices wrap" data-style>${svc.styles.map(st => `<button type="button" data-st="${st}" class="${st === style ? 'selected' : ''}">${esc(cat.styles[st]?.title || st)}</button>`).join('')}</div></div>` : ''}
         <div class="field"><label for="cf-name">Name</label><input id="cf-name" type="text" value="${esc(svc.title)}" autocorrect="off"></div>
-        <div class="field"><label for="cf-prefix">Environment prefix</label><input id="cf-prefix" type="text" class="mono" value="${esc(svc.env)}" autocapitalize="characters" autocorrect="off" spellcheck="false"><p class="sub" style="margin:6px 2px 0">Variables: <span class="mono" data-envpreview></span></p></div>
+        <div class="field" ${appMode ? 'hidden' : ''}><label for="cf-prefix">Environment prefix</label><input id="cf-prefix" type="text" class="mono" value="${esc(svc.env)}" autocapitalize="characters" autocorrect="off" spellcheck="false"><p class="sub" style="margin:6px 2px 0">Variables: <span class="mono" data-envpreview></span></p></div>
         ${def.fields.filter(f => !f.derived).map(f => `<div class="field"><label for="cf-${f.name}">${esc(f.label)}${f.optional ? ' (optional)' : ''}</label>${f.multiline ? `<textarea id="cf-${f.name}" rows="4" class="mono" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(f.placeholder || '')}">${f.name === 'scopes' ? esc(preset.scopes || '') : ''}</textarea>` : `<input id="cf-${f.name}" type="${f.secret ? 'password' : 'text'}" class="mono" value="${f.name === 'scopes' ? esc(preset.scopes || '') : ''}" placeholder="${esc(f.placeholder || '')}" autocapitalize="off" autocorrect="off" spellcheck="false">`}</div>`).join('')}
         <div class="chips" data-helpers style="margin:-2px 0 8px"></div><div data-helper-pane class="helper-pane" hidden></div>
         <p class="sub" style="margin:0 2px 10px">Save with what you have: missing fields are marked incomplete and can be filled in later from the Vault.</p>
         ${isOAuth ? `<div class="field"><label>Redirect URL to register with ${esc(svc.title)}</label><div class="row plain" style="background:var(--sea-2);border-radius:12px;padding:10px 12px"><div class="main"><div class="title mono" style="font-size:13px;word-break:break-all;white-space:normal">${esc(redirect)}</div></div><button type="button" class="pill" data-copy-redirect>${icon('copy')}</button></div></div>
           ${svc.key === 'custom' || !preset.authUrl ? `<div class="field"><label for="cf-authUrl">Authorization URL</label><input id="cf-authUrl" type="text" class="mono" value="${esc(preset.authUrl || '')}" placeholder="https://provider/oauth/authorize"></div><div class="field"><label for="cf-tokenUrl">Access token URL</label><input id="cf-tokenUrl" type="text" class="mono" value="${esc(preset.tokenUrl || '')}" placeholder="https://provider/oauth/token"></div><div class="field"><label>Client authentication</label><div class="choices" data-cauth><button type="button" data-c="body" class="selected">Body</button><button type="button" data-c="header">Header (basic)</button></div></div><div class="field"><label>PKCE</label><div class="choices" data-pkce><button type="button" data-p="0" class="selected">Off</button><button type="button" data-p="1">On</button></div></div>` : `<p class="sub" style="margin:0 2px">Authorize: <span class="mono">${esc(preset.authUrl)}</span><br>Token: <span class="mono">${esc(preset.tokenUrl)}</span>${preset.pkce ? ' · PKCE' : ''}</p>`}` : ''}
-        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="selected">General</button><button type="button" data-s="project">Projects</button></div><div id="cf-projects" style="margin-top:8px" hidden></div></div>
+        ${appMode ? `<div class="field"><label>Scope</label><div class="vk-scope">${icon('lock')}App only: ${esc(forApps.map(ownerTitle).join(', '))}</div>
+            <p class="sub" data-scopenote style="margin:6px 2px 0">Only PlatOpypus reads it, for ${esc(forApps.map(ownerTitle).join(', '))}. No shell or agent gets it, and it is not shown again: you replace it instead.</p>
+            ${svc.shareable ? `<label class="vk-shareopt"><input type="checkbox" data-alsoshare> <span><b>Also let projects use it</b><span class="sub">Optional. ${esc(svc.title)} keys are safe to share: agents in the projects you pick can use it too.</span></span></label>` : `<p class="sub" style="margin:6px 2px 0">${esc(svc.title)} keys stay App only.</p>`}
+            <div id="cf-projects" style="margin-top:8px" hidden></div></div>`
+          : `<div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="selected">General</button><button type="button" data-s="project">Projects</button></div><div id="cf-projects" style="margin-top:8px" hidden></div></div>`}
         <div class="field"><label for="cf-notes">Notes (optional)</label><input id="cf-notes" type="text" placeholder="Which account, expiry…"></div>
-        <div class="buttons"><button class="primary" data-ok>${isOAuth ? 'Save and connect' : 'Save'}</button><button data-back-cat>Back to services</button><button data-close>Cancel</button></div>`);
-    let scopeMode = 'general', cauth = preset.clientAuth || 'body', pkce = !!preset.pkce;
+        <div class="buttons"><button class="primary" data-ok>${opts.back ? `Save and go back to ${esc(opts.appTitle || 'the app')}` : isOAuth ? 'Save and connect' : 'Save'}</button>${opts.app ? '' : '<button data-back-cat>Back to services</button>'}<button data-close>Cancel</button></div>`);
+    let scopeMode = appMode ? 'app' : 'general', cauth = preset.clientAuth || 'body', pkce = !!preset.pkce;
     const envPreview = () => { const p = $('#cf-prefix', panel).value.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); $('[data-envpreview]', panel).textContent = def.fields.map(f => `${p}_${f.env}`).join(', '); };
     envPreview(); $('#cf-prefix', panel).addEventListener('input', envPreview);
     mountHelpers(panel, style, 'cf');
     const cfPick = mountProjectList(panel, 'cf');
-    $$('[data-style] button', panel).forEach(b => b.onclick = () => { close(); credentialForm(svc, cat, b.dataset.st); });
+    $$('[data-style] button', panel).forEach(b => b.onclick = () => { close(); credentialForm(svc, cat, b.dataset.st, opts); });
     $$('[data-scope] button', panel).forEach(b => b.onclick = () => { scopeMode = b.dataset.s; $$('[data-scope] button', panel).forEach(x => x.classList.toggle('selected', x === b)); if (scopeMode === 'general') cfPick?.hide(); else cfPick?.show(); });
     $$('[data-cauth] button', panel).forEach(b => b.onclick = () => { cauth = b.dataset.c; $$('[data-cauth] button', panel).forEach(x => x.classList.toggle('selected', x === b)); });
     $$('[data-pkce] button', panel).forEach(b => b.onclick = () => { pkce = b.dataset.p === '1'; $$('[data-pkce] button', panel).forEach(x => x.classList.toggle('selected', x === b)); });
     $('[data-copy-redirect]', panel)?.addEventListener('click', () => copyText(redirect, 'Redirect URL copied'));
-    $('[data-back-cat]', panel).onclick = () => { close(); catalogDialog(); };
+    $('[data-back-cat]', panel)?.addEventListener('click', () => { close(); catalogDialog(); });
+    const scopeBadge = $('.vk-scope', panel), appsTxt = esc(forApps.map(ownerTitle).join(', '));
+    $('[data-alsoshare]', panel)?.addEventListener('change', e => {
+        if (e.target.checked) cfPick?.show(); else cfPick?.hide();
+        if (scopeBadge) { scopeBadge.innerHTML = e.target.checked ? `${icon('folder')}${appsTxt} and the projects you pick` : `${icon('lock')}App only: ${appsTxt}`; scopeBadge.classList.toggle('shared', e.target.checked); }
+        const note = $('[data-scopenote]', panel); if (note) note.textContent = e.target.checked ? `${forApps.map(ownerTitle).join(', ')} uses it, and agents in the projects you add can fetch it (each use is logged).` : `Only PlatOpypus reads it, for ${forApps.map(ownerTitle).join(', ')}. No shell or agent gets it, and it is not shown again: you replace it instead.`;
+    });
+    if (!opts.back && afterVaultSave && opts.app === undefined) { /* a box feature's own form (Alerts, Backups) */ }
     $('[data-ok]', panel).onclick = async () => {
         const fields = {};
         for (const f of def.fields) { if (f.derived) continue; const el = $(`#cf-${f.name}`, panel); if (el && el.value !== '') fields[f.name] = el.value; }
-        const body = { provider: svc.key, style, name: $('#cf-name', panel).value, prefix: $('#cf-prefix', panel).value, ...(scopeMode === 'general' ? { scope: 'general' } : { projects: cfPick.get() }), notes: $('#cf-notes', panel).value, fields };
-        if (scopeMode !== 'general' && !body.projects.length) { toast('Add at least one project, or choose General.', true); return; }
+        const share = appMode && $('[data-alsoshare]', panel)?.checked;
+        const where = appMode ? (share ? { projects: cfPick.get(), apps: forApps } : { scope: 'app', apps: forApps }) : scopeMode === 'general' ? { scope: 'general' } : { projects: cfPick.get() };
+        const body = { provider: svc.key, style, name: $('#cf-name', panel).value, prefix: $('#cf-prefix', panel).value, ...where, notes: $('#cf-notes', panel).value, fields };
+        if ((share || (!appMode && scopeMode !== 'general')) && !body.projects.length) { toast(share ? 'Add at least one project, or untick "Also let projects use it".' : 'Add at least one project, or choose General.', true); return; }
         if (isOAuth) body.oauth = { authUrl: $('#cf-authUrl', panel)?.value || preset.authUrl, tokenUrl: $('#cf-tokenUrl', panel)?.value || preset.tokenUrl, clientAuth: cauth, pkce };
         const btn = $('[data-ok]', panel); btn.disabled = true;
         try {
@@ -3434,7 +3502,7 @@ function vaultEditDialog(t) {
         <div class="field"><label for="ve-name">Name</label><input id="ve-name" type="text" value="${esc(t.name)}"></div>
         ${t.fields.filter(f => !['accessToken', 'refreshToken'].includes(f.name)).map(f => `<div class="field"><label for="ve-${f.name}">${esc(f.label)}${f.missing ? ' <span class="tag" style="color:var(--flare)">missing</span>' : ''} <span class="mono" style="text-transform:none;letter-spacing:0">${esc(f.env)}</span></label><input id="ve-${f.name}" type="${f.secret ? 'password' : 'text'}" class="mono" placeholder="${f.secret ? esc(f.hint) : esc(f.hint || '')}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>`).join('')}
         <div class="chips" data-helpers style="margin:-2px 0 8px"></div><div data-helper-pane class="helper-pane" hidden></div>
-        <div class="field"><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="${t.scope === 'general' ? 'selected' : ''}">General</button><button type="button" data-s="project" class="${t.scope !== 'general' ? 'selected' : ''}">Projects</button></div><div id="ve-projects" style="margin-top:8px" ${t.scope === 'general' ? 'hidden' : ''}></div></div>
+        ${t.scope === 'app' ? `<p class="sub">${icon('lock')}App only: ${esc((t.apps || []).map(ownerTitle).join(', '))}. Paste a new value to replace it.</p>` : ''}<div class="field" ${t.scope === 'app' ? 'hidden' : ''}><label>Scope</label><div class="choices" data-scope><button type="button" data-s="general" class="${t.scope === 'general' ? 'selected' : ''}">General</button><button type="button" data-s="project" class="${t.scope !== 'general' ? 'selected' : ''}">Projects</button></div><div id="ve-projects" style="margin-top:8px" ${t.scope === 'general' ? 'hidden' : ''}></div></div>
         <div class="field"><label for="ve-notes">Notes</label><input id="ve-notes" type="text" value="${esc(t.notes || '')}"></div>
         <div class="buttons"><button class="primary" data-ok>Save</button><button data-close>Cancel</button></div>`);
     let scopeMode = t.scope === 'general' ? 'general' : 'project';
@@ -3444,8 +3512,8 @@ function vaultEditDialog(t) {
     $('[data-ok]', panel).onclick = async () => {
         const fields = {}; for (const f of t.fields) { const el = $(`#ve-${f.name}`, panel); if (el && el.value) fields[f.name] = el.value; }
         const projects = vePick.get();
-        if (scopeMode !== 'general' && !projects.length) { toast('Add at least one project, or choose General.', true); return; }
-        try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { name: $('#ve-name', panel).value, notes: $('#ve-notes', panel).value, ...(scopeMode === 'general' ? { scope: 'general' } : { projects }), fields } }); close(); toast('Saved'); loadVault(); }
+        if (t.scope !== 'app' && scopeMode !== 'general' && !projects.length) { toast('Add at least one project, or choose General.', true); return; }
+        try { await api(`/api/vault/${t.id}`, { method: 'PUT', body: { name: $('#ve-name', panel).value, notes: $('#ve-notes', panel).value, ...(t.scope === 'app' ? {} : scopeMode === 'general' ? { scope: 'general' } : { projects }), fields } }); close(); toast('Saved'); loadVault(); }
         catch (ex) { toast(ex.message, true); }
     };
 }
@@ -3567,7 +3635,7 @@ async function selfcheckUI() {
 }
 let jobsMod = null;
 async function jobsUI() {
-    if (!jobsMod) { jobsMod = await import(`/jobs.js?v=${ASSET_V}`); jobsMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, openTerminal, agentTitle, enterSubmits, $, $$ }); }
+    if (!jobsMod) { jobsMod = await import(`/jobs.js?v=${ASSET_V}`); jobsMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, openTerminal, agentTitle, enterSubmits, addAppKey, openVaultItem, $, $$ }); }
     return jobsMod;
 }
 function openJobs() { go('apps'); push('jobs'); }
@@ -3577,7 +3645,7 @@ async function shortcutsUI() { if (!shortcutsMod) { shortcutsMod = await import(
 // ---------- Finance (web/finance.js, loaded when first opened) ----------
 let financeMod = null;
 async function financeUI() {
-    if (!financeMod) { financeMod = await import(`/finance.js?v=${ASSET_V}`); financeMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, qrDataUrl, shortcutsUI, $, $$ }); }
+    if (!financeMod) { financeMod = await import(`/finance.js?v=${ASSET_V}`); financeMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, qrDataUrl, shortcutsUI, addAppKey, openVaultItem, $, $$ }); }
     return financeMod;
 }
 function openFinance() { go('apps'); push('finance'); }

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 let db = null; let dbFile = null;
 
 const SCHEMA = `
@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS holdings (
   id TEXT PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NULL, name TEXT NOT NULL, ticker TEXT, kind TEXT NOT NULL,
   quantity REAL, value INTEGER NOT NULL, cost INTEGER, currency TEXT NOT NULL, wrapper TEXT NOT NULL DEFAULT 'none',
   fee_bps INTEGER, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS prices (
+  ref TEXT NOT NULL, day TEXT NOT NULL, price REAL NOT NULL, currency TEXT NOT NULL, source TEXT, url TEXT, by TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY (ref, day));
 CREATE TABLE IF NOT EXISTS inv_snap (day TEXT PRIMARY KEY, value INTEGER NOT NULL, cost INTEGER);
 CREATE TABLE IF NOT EXISTS imports (
   id TEXT PRIMARY KEY, account TEXT NOT NULL, file TEXT, format TEXT, rows INTEGER, added INTEGER, skipped INTEGER, at INTEGER NOT NULL);
@@ -74,6 +77,10 @@ export async function open(file) {
     if (!all('PRAGMA table_info(bills)').some(c => c.name === 'dates')) db.exec('ALTER TABLE bills ADD COLUMN dates TEXT');
     // 3: lines gain country (where a card line happened, when the source says), for trips abroad.
     if (!all('PRAGMA table_info(tx)').some(c => c.name === 'country')) db.exec('ALTER TABLE tx ADD COLUMN country TEXT');
+    // 6: holdings held by units carry their unit price (minor units per unit), its day and where it came from.
+    for (const [c, t] of [['unit_price', 'REAL'], ['price_day', 'TEXT'], ['price_src', 'TEXT']]) if (!all('PRAGMA table_info(holdings)').some(x => x.name === c)) db.exec(`ALTER TABLE holdings ADD COLUMN ${c} ${t}`);
+    // 6: a line can carry a tidy description and its items (written from the person's own few words about it).
+    for (const [c, t] of [['label', 'TEXT'], ['items', 'TEXT']]) if (!all('PRAGMA table_info(tx)').some(x => x.name === c)) db.exec(`ALTER TABLE tx ADD COLUMN ${c} ${t}`);
     const v = Number(get('SELECT v FROM meta WHERE k = ?', 'schema')?.v || 0);
     if (v < SCHEMA_VERSION) run('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'schema', String(SCHEMA_VERSION));
     for (const f of [file + '-wal', file + '-shm']) { try { if (fs.existsSync(f)) fs.chmodSync(f, 0o600); } catch { /* windows */ } }
