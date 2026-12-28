@@ -158,6 +158,29 @@ check('earlier labels show when the chat searches', /Leaving drinks/.test((await
 const nolab = await kit.call('finance', 'label_line', { cwd: root, name: 'fin-mail-1' }, { id: foxId, description: 'x' }).then(() => 'ran', e => e.status);
 check('the email job cannot label lines', nolab === 403);
 
+// ---- 2.44.3: where to manage or cancel a bill ----
+const M = await import(`${L}/finance/manage.js`);
+S.run("INSERT OR REPLACE INTO bills (id, merchant, name, account, cadence, day, amount_min, amount_max, last, next, source, hidden, updated) VALUES ('b0demo02', 'netflix', 'Netflix', ?, 'monthly', 5, 1099, 1099, ?, ?, 'repeat', 0, ?)", main.id, day(20), day(-10), Date.now());
+S.run("INSERT OR REPLACE INTO bills (id, merchant, name, account, cadence, day, amount_min, amount_max, last, next, source, hidden, updated) VALUES ('b0demo03', 'riverside leisure', 'Riverside Leisure', ?, 'monthly', 3, 2500, 2500, ?, ?, 'repeat', 0, ?)", main.id, day(20), day(-10), Date.now());
+const nf = F.billDetail('b0demo02');
+check('a well-known service has its known manage and cancel pages', nf.links.some(l => l.source === 'known' && l.kind === 'cancel' && l.url.startsWith('https://www.netflix.com/')) && nf.manage === true);
+const bad = async (b, src) => { try { M.addLink('b0demo02', b, src); return 'kept'; } catch (e) { return e.status; } };
+check('a link from the web must be on the service\'s own site', (await bad({ url: 'https://netflix-cancel.help/x' }, 'web')) === 403);
+check('an email link on their own site is kept (tracking subdomains too)', (() => { M.addLink('b0demo02', { url: 'https://click.netflix.com/manage?x=1', kind: 'manage' }, 'email'); return F.billDetail('b0demo02').links.some(l => l.source === 'email' && l.onSite); })());
+check('http, link shorteners, bare addresses and user names are refused', (await bad({ url: 'http://www.netflix.com/account' }, 'you')) === 400 && (await bad({ url: 'https://bit.ly/abc' }, 'you')) === 400 && (await bad({ url: 'https://10.0.0.1/x' }, 'you')) === 400 && (await bad({ url: 'https://a@www.netflix.com/' }, 'you')) === 400);
+const own = F.addBillLink('b0demo03', { url: 'https://members.riverside-leisure.example/account', kind: 'manage', title: 'Members area' });
+check('their own link for any bill', own.links.some(l => l.source === 'you' && l.title === 'Members area'));
+F.removeBillLink('b0demo03', own.links.find(l => l.source === 'you').id);
+check('and it can be removed', !F.billDetail('b0demo03').links.some(l => l.source === 'you'));
+const nol = M.billsWithoutLinks();
+check('the link finder sees bill names and sites only', nol.some(b => b.name === 'Riverside Leisure') && !nol.some(b => b.name === 'Netflix') && nol.every(b => Object.keys(b).join() === 'bill,name,site'), JSON.stringify(nol));
+const lnk = A2.lockedFlags('fin-link-1');
+check('the link finder gets web search only, and can only save links', lnk.includes("--tools 'WebSearch'") && !lnk.includes('WebFetch') && lnk.includes('mcp__finance__save_bill_link') && !lnk.includes('mcp__finance__search'));
+const viaMail = await kit.call('finance', 'save_bill_link', { cwd: root, name: 'fin-mail-2' }, { bill: 'Netflix', url: 'https://www.netflix.com/cancelplan', kind: 'cancel' }).then(r => r.text, e => e.status);
+check('the email job can save a link it found in an email', /Saved/.test(String(viaMail)), viaMail);
+const offMail = await kit.call('finance', 'save_bill_link', { cwd: root, name: 'fin-mail-2' }, { bill: 'Netflix', url: 'https://netfl1x-billing.co/login' }).then(() => 'kept', e => e.status);
+check('but not one off the service\'s own site', offMail === 403);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

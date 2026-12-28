@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 let db = null; let dbFile = null;
 
 const SCHEMA = `
@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS holdings (
 CREATE TABLE IF NOT EXISTS prices (
   ref TEXT NOT NULL, day TEXT NOT NULL, price REAL NOT NULL, currency TEXT NOT NULL, source TEXT, url TEXT, by TEXT, at INTEGER NOT NULL,
   PRIMARY KEY (ref, day));
+CREATE TABLE IF NOT EXISTS bill_links (
+  id TEXT PRIMARY KEY, merchant TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS inv_snap (day TEXT PRIMARY KEY, value INTEGER NOT NULL, cost INTEGER);
 CREATE TABLE IF NOT EXISTS imports (
   id TEXT PRIMARY KEY, account TEXT NOT NULL, file TEXT, format TEXT, rows INTEGER, added INTEGER, skipped INTEGER, at INTEGER NOT NULL);

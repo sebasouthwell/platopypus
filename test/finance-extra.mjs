@@ -78,7 +78,8 @@ check('balance and pots come in; a pot is savings', mz.balance === 15001 && pot?
 check('a move into a pot counts as saving; a declined card is left out', F.transactions({ q: 'pot_holiday' }).items[0]?.kind === 'saving' && !F.transactions({ account: mz.id, q: 'x' }).items.some(t => t.raw === 'X'));
 check('a webhook is registered at a secret address', hooks.length === 1 && /^https:\/\/box\.test\/hooks\/finance\/monzo\/[A-Za-z0-9_-]{20,}$/.test(hooks[0]), hooks[0]);
 const secret = hooks[0].split('/').pop();
-mtx.push({ id: 'tx_live00001', created: new Date().toISOString(), amount: -1840, currency: 'GBP', description: 'THE COPPER FOX', merchant: { name: 'The Copper Fox' }, category: 'eating_out', settled: '', account_id: 'acc_1' });
+// Morning, so it stays outside a one-day budget's noon-05:00 window whatever time the test runs.
+mtx.push({ id: 'tx_live00001', created: new Date(new Date().setUTCHours(9, 0, 0, 0)).toISOString(), amount: -1840, currency: 'GBP', description: 'THE COPPER FOX', merchant: { name: 'The Copper Fox' }, category: 'eating_out', settled: '', account_id: 'acc_1' });
 r = await F.monzoHook('wrong-secret-wrong-secret', { type: 'transaction.created', data: { id: 'tx_live00001', account_id: 'acc_1' } }).catch(e => e);
 check('a webhook at the wrong address is refused', r instanceof Error && r.status === 404);
 r = await F.monzoHook(secret, { type: 'transaction.created', data: { id: 'tx_live00001', account_id: 'acc_1', amount: -999999, description: 'FAKE' } });

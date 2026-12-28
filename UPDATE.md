@@ -1381,6 +1381,15 @@ phone's Update button. Mechanism:
   "Help me label my spending" has it ask about one day at a time. A chat button on each day in Spending and "Talk
   about it" on a line open the chat about them; the chat has a microphone where the browser offers speech to text.
   Lines shown to agents carry their label, items and note. Logos drawn in light colours get a dark tile.
+- **2.44.3**: **Manage your bills.** Each bill's page has a Manage section with where to manage, change or cancel it:
+  known pages for well-known services (checked by hand, e.g. Netflix's account and cancel pages, App Store and Google
+  Play subscriptions, PayPal automatic payments), links you add, links the new link finder looks up, and links the
+  email job takes from the services' own emails. A link found on the web or in an email is kept only when it is https,
+  not a shortener or a bare address, and on the service's own site when that site is known; it is shown with its full
+  address and marked "Found on the web" or "From your email", with a warning when its site could not be confirmed. Bills
+  paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
+  bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
+  those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
 
 ## Release checklist
 

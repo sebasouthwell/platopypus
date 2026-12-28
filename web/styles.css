@@ -2190,3 +2190,20 @@ body.cx { min-height: 100%; }
 .fin-mic.on .i { animation: finPulse 1.2s ease-in-out infinite; }
 @keyframes finPulse { 50% { transform: scale(1.15); } }
 @media (prefers-reduced-motion: reduce) { .fin-mic.on .i { animation: none; } }
+/* Bills: where to manage or cancel */
+.fin-manage { display: grid; gap: 4px; }
+.fin-mlink { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--rail); }
+.fin-mlink:first-child { border-top: 0; padding-top: 0; }
+.fin-mlink a { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; color: var(--foam); text-decoration: none; }
+.fin-mlink a .i { width: 16px; height: 16px; color: var(--brass); flex: none; margin-top: 3px; }
+.fin-mlink a > span { display: flex; flex-direction: column; min-width: 0; }
+.fin-host { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--mist); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-msrc { flex: none; font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--hull-2); color: var(--mist); }
+.fin-msrc.known { background: rgba(63,211,154,.14); color: var(--kelp); }
+.fin-msrc.web, .fin-msrc.email { background: rgba(240,184,64,.12); color: var(--brass); }
+.fin-mwarn { margin: -2px 0 6px 26px; font-size: 12px; color: var(--brass); }
+.fin-ddnote { margin: 6px 0 0; }
+.fin-mbtns { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.fin-mk { display: inline-grid; place-items: center; margin-left: 6px; vertical-align: 1px; color: var(--brass); }
+.fin-mk .i { width: 12px; height: 12px; }
+.fin-billfoot { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }

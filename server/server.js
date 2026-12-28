@@ -942,6 +942,9 @@ async function handle(req, res) {
             if (rest === 'agent/describe' && method === 'POST') return send(res, 200, await finance.startDescribe());
             if (rest === 'categories' && method === 'POST') return send(res, 201, finance.addCategory(await body()));
             if ((fm = rest.match(/^categories\/(c-[a-z0-9-]{1,45})\/delete$/)) && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm removing the category.' }); return send(res, 200, finance.removeCategory(fm[1])); }
+            if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/links$/)) && method === 'POST') return send(res, 200, finance.addBillLink(fm[1], await body()));
+            if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/links\/(l[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeBillLink(fm[1], fm[2]));
+            if (rest === 'agent/links' && method === 'POST') return send(res, 200, await finance.startLinks());
             if (rest === 'bills/page' && method === 'GET') return send(res, 200, finance.billsPage());
             if (rest === 'bills/month' && method === 'GET') return send(res, 200, finance.billsMonth(q.month));
             if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/detail$/)) && method === 'GET') return send(res, 200, finance.billDetail(fm[1]));
