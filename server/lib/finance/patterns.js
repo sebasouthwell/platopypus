@@ -48,20 +48,28 @@ export function nights({ months = 6, today = nowLondon() } = {}) {
     return { nights: list.slice(0, 40).map(({ ids, ...n }) => n), months: months_, avgNight, perMonth: perMonthAvg, tonight: tonight ? (({ ids, ...n }) => n)(tonight) : null, tonightIds: tonight?.ids || [] };
 }
 
-// Trips abroad: days with foreign spending (a foreign-currency account, or a card line marked with another country),
-// runs with gaps of at most two days are one trip.
+// Trips abroad: runs of spending that shows they were there (gaps of at most two days are one trip). Only lines that
+// point to being there count: charged in a local currency, or marked with another country for in-person spending
+// (food, drink, transport, cash…). Not: subscriptions and online shops registered abroad (a pound line from a US
+// company), booking sites (booked from home), or shops they also use at home in pounds (Uber billing in dollars).
+// A trip needs at least three such lines, on two or more days, at two or more places.
+const IN_PERSON = new Set(['eating-out', 'nights-out', 'groceries', 'transport', 'cash', 'entertainment', 'personal', 'health', 'travel']);
+const NOT_THERE = new Set(['subscriptions', 'shopping', 'bills', 'fees', 'investing', 'saving', 'pay-later', 'housing', 'education']);
+const ONLINE = /\b(www|com|co uk|online|booking|hostelworld|airbnb|expedia|hotels|skyscanner|trainline|ryanair|easyjet|jet2|wizz|amazon|amzn|apple|google|openai|anthropic|paypal|steam|netflix|spotify|patreon|microsoft|adobe|subscr)\b/;
 export function trips({ home = 'GBP', years = 3 } = {}) {
     const from = t2d(Date.now() - years * 365 * DAY);
-    const rows = S.all(`SELECT booked, currency, amount, amount_home, country, category FROM tx WHERE kind = 'spend' AND amount < 0 AND booked >= ? AND (currency != ? OR (country IS NOT NULL AND country NOT IN ('GB', 'UK', ''))) ORDER BY booked`, from, home);
+    const atHome = new Set(S.all(`SELECT DISTINCT merchant FROM tx WHERE currency = ? AND (country IS NULL OR country IN ('GB', 'UK', '')) AND booked >= ?`, home, from).map(r => r.merchant));
+    const there = r => !NOT_THERE.has(r.category) && !ONLINE.test(r.merchant || '') && !atHome.has(r.merchant) && (r.currency !== home || IN_PERSON.has(r.category));
+    const rows = S.all(`SELECT booked, currency, amount, amount_home, country, category, merchant FROM tx WHERE kind = 'spend' AND amount < 0 AND booked >= ? AND (currency != ? OR (country IS NOT NULL AND country NOT IN ('GB', 'UK', ''))) ORDER BY booked`, from, home).filter(there);
     const out = []; let cur = null;
     for (const r of rows) {
         if (!cur || d2t(r.booked) - d2t(cur.to) > 2 * DAY) { cur = { from: r.booked, to: r.booked, total: 0, foreign: 0, currencies: new Map(), countries: new Map(), cats: new Map(), lines: 0 }; out.push(cur); }
-        cur.to = r.booked; cur.total += -r.amount_home; cur.lines++;
+        cur.to = r.booked; cur.total += -r.amount_home; cur.lines++; (cur.days ||= new Set()).add(r.booked); (cur.places ||= new Set()).add(r.merchant);
         if (r.currency !== home) { cur.currencies.set(r.currency, (cur.currencies.get(r.currency) || 0) + -r.amount); }
         if (r.country) cur.countries.set(r.country, (cur.countries.get(r.country) || 0) + 1);
         cur.cats.set(r.category || 'other', (cur.cats.get(r.category || 'other') || 0) + -r.amount_home);
     }
-    const trips_ = out.filter(t => t.lines >= 3).map(t => {
+    const trips_ = out.filter(t => t.lines >= 3 && t.days.size >= 2 && t.places.size >= 2).map(t => {
         const days = Math.round((d2t(t.to) - d2t(t.from)) / DAY) + 1;
         const ccy = [...t.currencies.entries()].sort((a, b) => b[1] - a[1])[0];
         const top = [...t.cats.entries()].sort((a, b) => b[1] - a[1])[0];

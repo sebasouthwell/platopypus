@@ -14,6 +14,8 @@ const fget = url => (Date.now() - lastWrite < 4000 ? FC.fetch(url) : FC.get(url,
 let softT = null;
 function softReload() { clearTimeout(softT); softT = setTimeout(() => { const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName); if (typing || !document.getElementById('dialog')?.hidden || document.getElementById('page-finance')?.hidden) return; load().catch(() => {}); }, 400); }
 export function setup(ctx) {
+    // A button that starts work (check, read, connect, sync) shows it is working until the page redraws.
+    document.addEventListener('click', e => { const b = e.target.closest?.('#page-finance .btn'); if (!b || b.disabled) return; if (!Object.keys(b.dataset).some(k => /sync|connect|prices|incon|save|refresh/i.test(k))) return; b.classList.add('busy'); setTimeout(() => b.classList.remove('busy'), 20_000); }, true);
     // A shop logo that cannot be loaded leaves its category icon showing.
     document.addEventListener('error', e => { const i = e.target; if (i?.tagName === 'IMG' && i.closest?.('#page-finance .ico')) { i.closest('.ico').classList.remove('has-logo'); i.remove(); } }, true);
     C = { ...ctx, api: async (url, opts = {}) => { const r = await ctx.api(url, opts); if ((opts.method || 'GET') !== 'GET' && String(url).startsWith('/api/finance')) { lastWrite = Date.now(); FC.invalidate(); } return r; } };
@@ -151,7 +153,7 @@ async function renderSpending(el) {
       <form class="fin-search" id="fin-q">${C.icon('search')}<input name="q" value="${C.esc(S.q)}" placeholder="Search shops, descriptions or items" autocomplete="off"></form>
       <div class="fin-filters"><select data-facc><option value="">All accounts</option>${ac.accounts.map(a => `<option value="${a.id}" ${S.acc === a.id ? 'selected' : ''}>${C.esc(a.name)}</option>`).join('')}</select>${srcs.length > 1 ? `<select data-fsrc><option value="">From anywhere</option>${srcs.map(x => `<option value="${x}" ${S.src === x ? 'selected' : ''}>${C.esc(SRC_T[x] || x)}</option>`).join('')}</select>` : ''}</div>
       <div class="fin-chips">${chips.map(([k, l, on]) => `<button class="fin-chip ${on ? 'on' : ''}" data-chip="${C.esc(k)}">${C.esc(l)}</button>`).join('')}</div>
-      ${chk && chk.merchants.length ? `<div class="fin-card fin-review"><div class="fin-row-h"><b>Place these merchants</b><button class="text-btn" data-sortai>${C.icon('claude')}Let an agent sort them</button></div><p class="muted small">One choice covers every line, now and later.</p>${chk.merchants.slice(0, 12).map(m => `<div class="fin-rv"><div><div class="t">${C.esc(m.name)}</div><div class="muted small">${m.count} × · ${C.esc(money(m.total, cur))} · ${C.esc(m.example)}</div></div><select data-place="${C.esc(m.merchant)}"><option value="">Category…</option>${S.cats.map(c => `<option value="${c.id}">${C.esc(c.title)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
+      ${chk && chk.merchants.length ? `<div class="fin-card fin-review"><div class="fin-row-h"><b>Place these merchants</b><span class="fin-sortbtns"><button class="text-btn small" data-sortai>${C.icon('claude')}Sort them</button><button class="text-btn small" data-lookai title="Looks up shop names on the web (names only)">${C.icon('search')}Look them up</button></span></div><p class="muted small">One choice covers every line, now and later.</p>${chk.merchants.slice(0, 12).map(m => `<div class="fin-rv"><div><div class="t">${C.esc(m.name)}</div><div class="muted small">${m.count} × · ${C.esc(money(m.total, cur))} · ${C.esc(m.example)}</div></div><select data-place="${C.esc(m.merchant)}"><option value="">Category…</option>${S.cats.map(c => `<option value="${c.id}">${C.esc(c.title)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
       <div class="fin-sum muted small">${r.total} line${r.total === 1 ? '' : 's'}${r.spent ? ` · spent ${C.esc(money(-r.spent, cur))}` : ''}</div>
       ${[...byDay].map(([d, items]) => `<div class="fin-day"><span>${C.esc(fmtDay(d))}</span><span>${C.esc(money(items.filter(t => t.kind === 'spend').reduce((s, t) => s + t.amountHome, 0), cur))}</span></div>
         <div class="fin-card fin-list">${items.map(t => txRow(t)).join('')}</div>`).join('') || '<p class="muted fin-none">Nothing here.</p>'}
@@ -163,6 +165,7 @@ async function renderSpending(el) {
     el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { S.page = Math.max(0, S.page + Number(b.dataset.pg)); renderSpending(el).catch(err => C.toast(err.message, true)); });
     el.querySelectorAll('[data-place]').forEach(s => s.onchange = async () => { if (!s.value) return; try { const r2 = await C.api('/api/finance/merchant', { method: 'POST', body: { merchant: s.dataset.place, category: s.value } }); C.toast(`${r2.updated} line${r2.updated === 1 ? '' : 's'} placed`); await load(); } catch (e) { C.toast(e.message, true); } });
     el.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => openTx(b.dataset.tx));
+    el.querySelector('[data-lookai]')?.addEventListener('click', async () => { try { await C.api('/api/finance/agent/lookup', { method: 'POST', body: {} }); C.toast('Looking the shop names up on the web (names only).'); } catch (e) { C.toast(e.message, true); } });
     el.querySelector('[data-sortai]')?.addEventListener('click', async () => { try { await C.api('/api/finance/agent/categorise', { method: 'POST', body: {} }); C.toast('An agent is sorting them in the background.'); } catch (e) { C.toast(e.message, true); } });
 }
 const KIND_TAG = { income: ['Main income', 'kelp'], money_in: ['Money in · not income', 'dim'], transfer: ['Transfer', 'dim'], saving: ['Saving', 'kelp'] };
@@ -173,20 +176,24 @@ function txRow(t) {
       <span class="mid"><span class="t">${C.esc(t.name)}</span><span class="m">${kt ? `<span class="tag ${kt[1]}">${kt[0]}</span>` : `<span class="tag ${t.category ? 'dim' : ''}">${C.esc(t.category ? k.title : 'To check')}</span>`}${t.tags.map(g => `<span class="fin-htag">#${C.esc(g)}</span>`).join('')}${t.viaWrapper ? '<span class="muted">via card wrapper</span>' : ''}${t.label ? `<span class="muted">${C.esc(t.shop)}</span>` : ''}${(t.items?.length ? t.items : t.receipt?.items || []).length ? `<span class="muted">${C.esc((t.items?.length ? t.items : t.receipt.items).slice(0, 2).join(', '))}</span>` : t.note && !t.label ? `<span class="muted">“${C.esc(t.note.slice(0, 40))}”</span>` : ''}${t.time ? `<span class="muted">${C.esc(t.time)}</span>` : ''}</span></span>
       <span class="a ${t.amount > 0 ? 'in' : ''} ${['transfer', 'saving'].includes(t.kind) ? 'ns' : ''}">${C.esc(money(t.amount, t.currency, { sign: true }))}${foreign ? `<small>≈ ${C.esc(money(t.amountHome, S.ov.homeCurrency))}</small>` : ''}</span></button>`;
 }
-async function openTx(id) {
+async function openTx(id, preset = null) {
     const t = await C.api(`/api/finance/tx/${id}`);
     const { panel, close } = C.openDialog(`<h2>${C.esc(t.name)}</h2>
       <p class="muted small">${C.esc(fmtDay(t.date))}${t.time ? ` ${C.esc(t.time)}` : ''} · ${C.esc(money(t.amount, t.currency, { sign: true }))}<br>${C.esc(t.raw)}</p>
       ${t.receipt ? `<div class="fin-receipt">${C.icon('package')}<div><b>${C.esc(t.receipt.merchant)} order</b><div class="muted small">${t.receipt.items.length ? C.esc(t.receipt.items.join(', ')) : 'From an order email'}</div></div></div>` : ''}
-      <label class="fin-field">Category<select name="cat">${S.cats.map(c => `<option value="${c.id}" ${t.category === c.id ? 'selected' : ''}>${C.esc(c.title)}</option>`).join('')}${t.category ? '' : '<option value="" selected>To check</option>'}</select></label>
+      <label class="fin-field">Category<select name="cat">${S.cats.map(c => `<option value="${c.id}" ${t.category === c.id ? 'selected' : ''}>${C.esc(c.title)}</option>`).join('')}${t.category ? '' : '<option value="" selected>To check</option>'}<option value="__new">＋ New category…</option></select></label>
       <label class="fin-check-l"><input type="checkbox" name="always" checked> Always put ${C.esc(t.name)} here</label>
       <label class="fin-field">Tags<input name="tags" value="${C.esc(t.tags.map(g => '#' + g).join(' '))}" placeholder="#with-sam #birthday"></label>
       <label class="fin-field">What was it? <span class="muted small" style="text-transform:none;letter-spacing:0">A few words; Finance writes it up</span><input name="note" value="${C.esc(t.note || '')}" maxlength="300" placeholder="e.g. flowers for mum's birthday, 2 pints with Sam"></label>
       ${t.label ? `<p class="muted small" style="margin:-4px 2px 10px">Written up as <b>${C.esc(t.label)}</b>${t.items?.length ? `: ${C.esc(t.items.join(', '))}` : ''}</p>` : ''}
       <div class="buttons"><button data-close>Cancel</button><button class="primary" data-save>Save</button></div>`, { size: 'small' });
+    const catSel = C.$('[name=cat]', panel);
+    if (preset && [...catSel.options].some(o => o.value === preset)) catSel.value = preset;
+    catSel.addEventListener('change', async () => { if (catSel.value !== '__new') return; const c = await newCategoryDialog(); openTx(id, c?.id || t.category); });
     C.$('[data-save]', panel).onclick = async () => {
         try {
             const cat = C.$('[name=cat]', panel).value; const always = C.$('[name=always]', panel).checked;
+            if (cat === '__new') return;
             if (cat && cat !== t.category) { if (always) await C.api('/api/finance/merchant', { method: 'POST', body: { merchant: t.merchant, category: cat } }); await C.api(`/api/finance/tx/${id}/category`, { method: 'POST', body: { category: cat } }); }
             await C.api(`/api/finance/tx/${id}/tags`, { method: 'POST', body: { tags: C.$('[name=tags]', panel).value } });
             const words = (C.$('[name=note]', panel).value || '').trim();
@@ -201,13 +208,13 @@ function sourcesCard(src) {
     const st = src.starling || {};
     if (!st.connected) return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Starling Bank</b><span class="tag dim">not connected</span></div>
       <p class="muted small">Live: payments arrive in seconds. In Starling's Developer Portal, Personal Access: link your account and create a token with only the read scopes (account:read, balance:read, transaction:read, space:read). Finance never moves money.</p>
-      <button class="btn" data-st-connect>${C.icon('link')}Connect Starling</button></div>`;
+      <button class="btn primary-ish" data-st-connect>${C.icon('link')}Connect Starling</button></div>`;
     const filling = Object.values(st.backfill || {}).some(b => !b.done);
     return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Starling Bank</b><span class="tag ${st.error ? 'flare' : 'kelp'}">${st.error ? 'needs a look' : 'connected'}</span></div>
-      <p class="muted small">${st.lastSync ? `Last checked ${C.esc(new Date(st.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}` : 'Not checked yet'}${filling ? ' · loading history…' : ''} · ${st.usedToday} of Starling's 1000 calls today${st.lastHook ? ` · last live payment ${C.esc(new Date(st.lastHook).toLocaleString('en-GB', { timeStyle: 'short', dateStyle: 'short' }))}` : ''}</p>
+      <p class="muted small">${st.lastSync ? `Checked ${C.esc(agoT(st.lastSync))}` : 'Not checked yet'}${filling ? ' · loading history…' : ''} · ${st.usedToday} of Starling's 1000 calls today${st.lastHook ? ` · last live payment ${C.esc(agoT(st.lastHook))}` : ''}</p>
       ${st.error ? `<p class="fin-warn small">${C.esc(st.error)}</p>` : ''}
       <div class="fin-hook ${st.webhook ? 'on' : ''}"><b>${st.webhook ? 'Live updates on' : 'Live updates off'}</b><span class="muted small">${st.webhook ? 'Starling sends each payment here, signed; anything unsigned is refused.' : `In the Developer Portal, Personal Access V2 Webhooks: create one with payload URL <code>${C.esc(src.hookUrl)}</code> and the feed item event, then paste its public key here.`}</span></div>
-      <div class="fin-acts"><button class="btn" data-st-key>${st.webhook ? 'Change webhook key' : 'Add webhook key'}</button><button class="btn" data-st-sync>${C.icon('refresh')}Check now</button><button class="btn danger" data-st-off>Disconnect</button></div></div>`;
+      <div class="fin-acts fin-srcacts"><button class="btn" data-st-sync>${C.icon('refresh')}Check now</button><button class="text-btn small" data-st-key>${st.webhook ? 'Webhook key' : 'Add webhook key'}</button><span class="sp"></span><button class="text-btn small danger" data-st-off>Disconnect</button></div></div>`;
 }
 function wireSources(el, src) {
     el.querySelector('[data-st-connect]')?.addEventListener('click', () => {
@@ -233,11 +240,11 @@ function monzoCard(src) {
     const m = src.monzo || {}; const redirect = `${location.origin}/oauth/finance-monzo`;
     if (!m.connected) return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Monzo</b><span class="tag ${m.status === 'signin' ? 'brass' : 'dim'}">${m.status === 'signin' ? 'signing in' : 'not connected'}</span></div>
       <p class="muted small">Live, for your own account. At developers.monzo.com make a <b>confidential</b> OAuth client with redirect URL <code data-copy>${C.esc(redirect)}</code>, then paste its ID and secret here. After Monzo's sign-in, approve the access in the Monzo app: Finance loads your full history in the first minutes after that (Monzo only allows it then).</p>
-      <button class="btn" data-mz-connect>${C.icon('link')}Connect Monzo</button></div>`;
+      <button class="btn primary-ish" data-mz-connect>${C.icon('link')}Connect Monzo</button></div>`;
     return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Monzo</b><span class="tag ${m.error && !m.waiting ? 'flare' : m.waiting ? 'brass' : 'kelp'}">${m.waiting ? 'approve in the Monzo app' : m.error ? 'needs a look' : 'connected'}</span></div>
-      <p class="muted small">${m.lastSync ? `Last checked ${C.esc(new Date(m.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}` : 'Not read yet'}${m.history ? ' · full history loaded' : ''}${m.hooks ? ' · live updates on' : ''}</p>
+      <p class="muted small">${m.lastSync ? `Checked ${C.esc(agoT(m.lastSync))}` : 'Not read yet'}${m.history ? ' · full history loaded' : ''}${m.hooks ? ' · live updates on' : ''}</p>
       ${m.error ? `<p class="${m.waiting ? 'muted' : 'fin-warn'} small">${C.esc(m.error)}</p>` : ''}
-      <div class="fin-acts"><button class="btn" data-mz-sync>${C.icon('refresh')}Check now</button><button class="btn danger" data-mz-off>Disconnect</button></div></div>`;
+      <div class="fin-acts fin-srcacts"><button class="btn" data-mz-sync>${C.icon('refresh')}Check now</button><span class="sp"></span><button class="text-btn small danger" data-mz-off>Disconnect</button></div></div>`;
 }
 function wireMonzo(el) {
     el.querySelectorAll('.fin-src code[data-copy]').forEach(c => { c.onclick = async () => { try { await navigator.clipboard.writeText(c.textContent); C.toast('Copied'); } catch { /* select instead */ } }; });
@@ -392,17 +399,19 @@ function planDialog() {
 }
 
 // ---------- Google Sheet source ----------
+// "2 h ago", "yesterday 21:54", "Mon 21:54", or a date further back.
+const agoT = ts => { if (!ts) return ''; const s = (Date.now() - ts) / 1000; if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 6 * 3600) return `${Math.round(s / 3600)} h ago`; const d = new Date(ts); const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? `today ${t}` : days === 1 ? `yesterday ${t}` : days < 7 ? `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${t}` : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 function sheetCard(src, accounts) {
     const sh = src.sheet || {};
     if (!sh.connected) return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Google Sheet bank feed</b><span class="tag dim">not connected</span></div>
       <p class="muted small">For banks with no API of their own (Santander, Amex, Barclaycard…): a bank-feed service such as GetBankFeed writes your transactions into your own Google Sheet a few times a day, and Finance reads it (read-only, with a Google service account you share the sheet with).</p>
-      <button class="btn" data-sh-connect>${C.icon('link')}Connect a sheet</button></div>`;
-    const opts = v => `<option value="skip" ${v === 'skip' ? 'selected' : ''}>Skip</option><option value="new" ${!v ? 'selected' : ''}>New account</option>${accounts.map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${C.esc(a.name)}</option>`).join('')}`;
+      <button class="btn primary-ish" data-sh-connect>${C.icon('link')}Connect a sheet</button></div>`;
+    const opts = v => `<option value="skip" ${v === 'skip' ? 'selected' : ''}>Skip</option><option value="new" ${!v || v === 'new' ? 'selected' : ''}>New account</option>${accounts.map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${C.esc(a.name)}</option>`).join('')}`;
     return `<div class="fin-card fin-src"><div class="fin-row-h"><b>Google Sheet bank feed</b><span class="tag ${sh.error ? 'flare' : 'kelp'}">${sh.error ? 'needs a look' : 'connected'}</span></div>
-      <p class="muted small">Read as <code>${C.esc(sh.email)}</code>${sh.lastSync ? ` · last read ${C.esc(new Date(sh.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''} · every 3 hours and when you open Finance.</p>
+      <p class="muted small">Read as <code>${C.esc(sh.email)}</code>${sh.lastSync ? ` · read ${C.esc(agoT(sh.lastSync))}` : ''} · every 3 hours and when you open Finance.</p>
       ${sh.error ? `<p class="fin-warn small">${C.esc(sh.error)}</p>` : ''}
-      <div class="fin-tabs">${sh.available.map(t => `<label class="fin-field small">${C.esc(t)}<select data-tab="${C.esc(t)}">${opts(sh.tabs[t])}</select></label>`).join('')}</div>
-      <div class="fin-acts"><button class="btn" data-sh-save>Save tabs</button><button class="btn" data-sh-sync>${C.icon('refresh')}Read now</button><button class="btn danger" data-sh-off>Disconnect</button></div></div>`;
+      <div class="fin-tabmap"><div class="muted small">Each tab of the sheet goes to</div>${sh.available.map(t => `<label class="fin-tabrow"><span>${C.esc(t)}</span><select data-tab="${C.esc(t)}">${opts(sh.tabs[t])}</select></label>`).join('')}</div>
+      <div class="fin-acts fin-srcacts"><button class="btn" data-sh-sync>${C.icon('refresh')}Read now</button><button class="btn primary-ish" data-sh-save hidden>Save tabs</button><span class="sp"></span><button class="text-btn small danger" data-sh-off>Disconnect</button></div></div>`;
 }
 function wireSheet(el) {
     el.querySelector('[data-sh-connect]')?.addEventListener('click', () => {
@@ -413,6 +422,8 @@ function wireSheet(el) {
           <div class="buttons"><button data-close>Cancel</button><button class="primary" data-ok>Connect</button></div>`, { size: 'small' });
         C.$('[data-ok]', panel).onclick = async () => { try { await C.api('/api/finance/sources/sheet', { method: 'POST', body: { sheet: C.$('[name=sheet]', panel).value, key: C.$('[name=key]', panel).value } }); close(); C.toast('Connected. Choose an account for each tab.'); await load('accounts'); } catch (e) { C.toast(e.message, true); } };
     });
+    // "Save tabs" shows once a tab's choice is changed.
+    el.querySelectorAll('[data-tab]').forEach(s => s.addEventListener('change', () => { const b = el.querySelector('[data-sh-save]'); if (b) b.hidden = false; }));
     el.querySelector('[data-sh-save]')?.addEventListener('click', async () => { const tabs = {}; el.querySelectorAll('[data-tab]').forEach(s => { tabs[s.dataset.tab] = s.value; }); try { await C.api('/api/finance/sources/sheet/tabs', { method: 'POST', body: { tabs } }); C.toast('Saved. Reading the sheet…'); await load('accounts'); } catch (e) { C.toast(e.message, true); } });
     el.querySelector('[data-sh-sync]')?.addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { const r = await C.api('/api/finance/sources/sheet/sync', { method: 'POST', body: {} }); C.toast(r.error || `${r.added} new`, !!r.error); await load('accounts'); } catch (err) { C.toast(err.message, true); } finally { b.disabled = false; } });
     el.querySelector('[data-sh-off]')?.addEventListener('click', async () => { if (!(await C.confirmDialog({ title: 'Disconnect the sheet?', text: 'The key is deleted from this box; lines already read stay.', action: 'Disconnect' }))) return; try { await C.api('/api/finance/sources/sheet/disconnect', { method: 'POST', body: { confirm: true } }); await load('accounts'); } catch (e) { C.toast(e.message, true); } });
@@ -615,7 +626,7 @@ async function renderInvest(el) {
     const units = r.holdings.filter(h => h.byUnits);
     const srcRow = (k, t, help) => src[k].connected
         ? `<div class="fin-job"><div><b>${t}</b> <span class="tag ${src[k].error ? 'flare' : 'kelp'}">${src[k].error ? 'needs a look' : 'connected'}</span>${src[k].wrapper && src[k].wrapper !== 'none' ? ` <span class="tag dim">${C.esc(WRAP_T[src[k].wrapper])}</span>` : ''}<div class="muted small">${src[k].error ? C.esc(src[k].error) : src[k].lastSync ? `Read ${C.esc(new Date(src[k].lastSync).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}</div></div><button class="text-btn danger" data-indis="${k}">Disconnect</button></div>`
-        : `<div class="fin-job"><div><b>${t}</b><div class="muted small">${help}</div></div><button class="btn" data-incon="${k}">Connect</button></div>`;
+        : `<div class="fin-job"><div><b>${t}</b><div class="muted small">${help}</div></div><button class="btn primary-ish" data-incon="${k}">Connect</button></div>`;
     el.innerHTML = `
       <div class="fin-card fin-hero"><div class="muted">Investments and savings, value now</div>
         <div class="fin-big">${C.esc(money(r.value, cur))}</div>
@@ -623,7 +634,7 @@ async function renderInvest(el) {
         ${valueLine(r.history, cur)}</div>
       ${r.value ? `<div class="fin-card"><div class="fin-toggles"><div class="fin-tg" data-mixby>${[['wrapper', 'Account type'], ['kind', 'Kind']].map(([k, l]) => `<button data-v="${k}" class="${investMix === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>${donutHTML(mixParts, shortMoney(r.value), 'invested', cur, 140)}</div>` : ''}
       <div class="fin-h2">Holdings</div>
-      <div class="fin-card fin-list">${r.holdings.map(h => `<button class="fin-tx" data-hold="${h.id}"><span class="ico" style="color:${KIND_C[h.kind]}">${C.icon(h.kind === 'crypto' ? 'cpu' : h.kind === 'cash' ? 'anchor' : 'activity')}</span><span class="mid"><span class="t">${C.esc(h.name)}</span><span class="m">${h.wrapper !== 'none' ? `<span class="tag">${C.esc(WRAP_T[h.wrapper])}</span>` : `<span class="tag dim">${C.esc(KIND_T[h.kind])}</span>`}<span>${h.byUnits ? `${C.esc(fmtUnits(h.quantity))} units${h.unitPrice ? ` × ${C.esc(fmtPrice(h.unitPrice))}` : ''}` : C.esc(h.source === 'manual' ? 'value you entered' : `from ${{ t212: 'Trading 212', kraken: 'Kraken', coinbase: 'Coinbase' }[h.source] || h.source}, live`)}</span></span>${h.needsPrice ? '<span class="fin-src warn">needs a price: tap to enter one, or Check prices</span>' : h.byUnits && h.priceDay ? `<span class="fin-src">price ${C.esc(fmtDay(h.priceDay))} · ${C.esc(h.priceSrc === 'you' ? 'you entered it' : h.priceSrc || '')}</span>` : h.stale ? `<span class="fin-src warn">entered ${C.esc(fmtAgoDays(h.updated))} · update it?</span>` : ''}</span><span class="a">${C.esc(money(h.value, cur))}${h.change !== null && !h.needsPrice ? `<small class="${h.change >= 0 ? 'fin-up' : 'fin-down'}">${h.change >= 0 ? '+' : '−'}${C.esc(money(Math.abs(h.change), cur, { whole: true }))}</small>` : ''}</span></button>`).join('') || '<p class="muted fin-none">Nothing yet: connect a broker or exchange below, or add a holding by hand (a pension, a savings app, a fund elsewhere).</p>'}</div>
+      <div class="fin-card fin-list">${r.holdings.map(h => `<button class="fin-tx" data-hold="${h.id}"><span class="ico" style="color:${KIND_C[h.kind]}">${C.icon(h.kind === 'crypto' ? 'cpu' : h.kind === 'cash' ? 'anchor' : 'activity')}</span><span class="mid"><span class="t">${C.esc(h.name)}</span><span class="m">${h.wrapper !== 'none' ? `<span class="tag">${C.esc(WRAP_T[h.wrapper])}</span>` : `<span class="tag dim">${C.esc(KIND_T[h.kind])}</span>`}<span>${h.byUnits ? `${C.esc(fmtUnits(h.quantity))} units${h.unitPrice ? ` × ${C.esc(fmtPrice(h.unitPrice))}` : ''}` : C.esc(h.source === 'manual' ? 'value you entered' : `from ${{ t212: 'Trading 212', kraken: 'Kraken', coinbase: 'Coinbase' }[h.source] || h.source}, live`)}</span></span>${h.needsPrice ? '<span class="fin-psrc warn">needs a price: tap to enter one, or Check prices</span>' : h.byUnits && h.priceDay ? `<span class="fin-psrc">price ${C.esc(fmtDay(h.priceDay))} · ${C.esc(h.priceSrc === 'you' ? 'you entered it' : h.priceSrc || '')}</span>` : h.stale ? `<span class="fin-psrc warn">entered ${C.esc(fmtAgoDays(h.updated))} · update it?</span>` : ''}</span><span class="a">${C.esc(money(h.value, cur))}${h.change !== null && !h.needsPrice ? `<small class="${h.change >= 0 ? 'fin-up' : 'fin-down'}">${h.change >= 0 ? '+' : '−'}${C.esc(money(Math.abs(h.change), cur, { whole: true }))}</small>` : ''}</span></button>`).join('') || '<p class="muted fin-none">Nothing yet: connect a broker or exchange below, or add a holding by hand (a pension, a savings app, a fund elsewhere).</p>'}</div>
       ${units.length ? `<div class="fin-pricebar"><button class="btn" data-prices>${C.icon('refresh')}Check prices</button><span class="muted small">${units.filter(h => h.priceDay).length} of ${units.length} priced${units.some(h => h.priceDay) ? `, latest ${C.esc(fmtDay(units.map(h => h.priceDay).filter(Boolean).sort().pop()))}` : ''}</span></div>` : ''}
       <button class="fin-card fin-add" data-hadd>${C.icon('plus')}<span>Add a holding: units of a fund or shares, or a value</span></button>
       <div class="fin-card"><h3>Read-only keys</h3>${srcRow('t212', 'Trading 212', 'Invest and Stocks ISA. In the app: Settings → API → generate a key with only the account and portfolio permissions (no orders).')}${srcRow('kraken', 'Kraken', 'Settings → API → create a key with only “Query Funds”. No trading or withdrawals.')}${srcRow('coinbase', 'Coinbase', 'Settings → API (Coinbase Developer Platform) → create a key with only the View permission. No trade or transfer.')}<button class="text-btn" data-insync>${C.icon('refresh')}Read now</button></div>
@@ -737,6 +748,21 @@ function keysCard(keys) {
         ${k.set ? `<button class="text-btn" data-vkey="${k.id}">Vault ›</button>` : `<button class="text-btn" data-vadd="${k.id}">${C.icon('plus')}Add in the Vault</button>`}</div>`).join('')}
     </div>`;
 }
+// A new category of their own: a name and an icon. Resolves to the new category (or null).
+const OWN_ICONS = ['pin', 'package', 'zap', 'globe', 'briefcase', 'user', 'image', 'rocket', 'anchor', 'activity', 'clock', 'home'];
+function newCategoryDialog() {
+    return new Promise(resolve => {
+        let icon = 'pin';
+        const { panel, close } = C.openDialog(`<h2>${C.icon('plus')}New category</h2>
+          <label class="fin-field">Name<input name="t" maxlength="40" placeholder="e.g. Dance classes, Dog, Gaming"></label>
+          <div class="fin-field">Icon<div class="fin-iconpick">${OWN_ICONS.map(i => `<button type="button" data-ic="${i}" class="${i === icon ? 'on' : ''}" aria-label="${i}">${C.icon(i)}</button>`).join('')}</div></div>
+          <div class="buttons"><button data-close>Cancel</button><button class="primary" data-ok>Add</button></div>`, { size: 'small' });
+        C.$$('[data-ic]', panel).forEach(b => b.onclick = () => { icon = b.dataset.ic; C.$$('[data-ic]', panel).forEach(x => x.classList.toggle('on', x === b)); });
+        C.$('[data-close]', panel).addEventListener('click', () => resolve(null), { once: true });
+        const ok = async () => { try { const r = await C.api('/api/finance/categories', { method: 'POST', body: { title: C.$('[name=t]', panel).value, icon } }); S.cats = r.categories; close(); C.toast(`Added ${r.title}`); resolve(r); } catch (e) { C.toast(e.message, true); } };
+        C.$('[data-ok]', panel).onclick = ok; C.$('[name=t]', panel).onkeydown = e => { if (e.key === 'Enter') ok(); };
+    });
+}
 function addAccountDialog() {
     const { panel, close } = C.openDialog(`<h2>${C.icon('plus')}Add an account</h2>
       <label class="fin-field">Name<input name="name" placeholder="e.g. Everyday, Credit card, Euro account" maxlength="60"></label>
@@ -796,6 +822,9 @@ async function renderSettings(el) {
         <label class="fin-field">Main income: text in your pay's description<input name="inc" value="${C.esc(s.income?.match || '')}" placeholder="e.g. ACME LTD"></label>
         <p class="muted small">Only lines matching this count as income. <button type="button" class="text-btn" data-find>Find it for me</button></p>
         <button class="primary" type="submit">Save</button></form>
+      <div class="fin-card"><div class="fin-row-h"><h3 style="margin:0">Your categories</h3><button class="btn primary-ish" data-catadd>${C.icon('plus')}New</button></div>
+        <p class="muted small" style="margin:6px 0 8px">On top of the built-in ones. Removing one sends its lines back to “to check”.</p>
+        ${S.cats.filter(c => c.custom).length ? `<div class="fin-owncats">${S.cats.filter(c => c.custom).map(c => `<span class="fin-owncat">${C.icon(c.icon)}${C.esc(c.title)}<button data-catdel="${C.esc(c.id)}" aria-label="Remove ${C.esc(c.title)}">${C.icon('x')}</button></span>`).join('')}</div>` : '<p class="muted small" style="margin:0">None yet. Add one here, or from the category list on any line.</p>'}</div>
       <div class="fin-card fin-setrow"><div><h3 style="margin:0">Shop logos</h3><p class="muted small" style="margin:4px 0 0">Logos for well-known shops, fetched once by the box from each shop's own website (no logo service, nothing about your spending is sent). Other lines keep their category icon.</p></div><button class="fin-pill ${S.settings?.logos === false ? '' : 'on'}" data-logos role="switch" aria-checked="${S.settings?.logos !== false}"><span class="k"></span>${S.settings?.logos === false ? 'Off' : 'On'}</button></div>
       <form class="fin-card" id="fin-al"><h3>Alerts</h3><p class="muted small">Through your phone app and Telegram (More → Alerts, kind “Finance”).</p>
         <label class="fin-check-l"><input type="checkbox" name="limits" ${s.alerts?.limits ?? true ? 'checked' : ''}> When a limit is near, passed, or the forecast passes it</label>
@@ -816,6 +845,8 @@ async function renderSettings(el) {
         <form id="fin-rule" class="fin-row"><input name="match" placeholder="Text, e.g. tesco" required><select name="cat"><option value="">No category</option>${S.cats.map(c => `<option value="${c.id}">${C.esc(c.title)}</option>`).join('')}</select><input name="tags" placeholder="#tags"><button class="btn">Add</button></form></div>`;
     const f = el.querySelector('#fin-set'); wirePayday(f);
     f.onsubmit = async e => { e.preventDefault(); try { await C.api('/api/finance/settings', { method: 'POST', body: { payday: readPayday(f), savingObjective: toMinor(f.save.value) || 0, income: { match: f.inc.value.trim(), minAmount: s.income?.minAmount || 0 } } }); C.toast('Saved'); await load(); } catch (err) { C.toast(err.message, true); } };
+    el.querySelector('[data-catadd]')?.addEventListener('click', async () => { const c = await newCategoryDialog(); if (c) await load('settings'); });
+    el.querySelectorAll('[data-catdel]').forEach(b => b.onclick = async () => { const c = S.cats.find(x => x.id === b.dataset.catdel); if (!(await C.confirmDialog({ title: `Remove ${c?.title}?`, text: 'Its lines go back to “to check”, and rules or limits for it are removed.', action: 'Remove' }))) return; try { const r = await C.api(`/api/finance/categories/${b.dataset.catdel}/delete`, { method: 'POST', body: { confirm: true } }); C.toast(`Removed. ${r.lines} line${r.lines === 1 ? '' : 's'} to check.`); await load('settings'); } catch (e) { C.toast(e.message, true); } });
     el.querySelector('[data-logos]')?.addEventListener('click', async () => { try { await C.api('/api/finance/settings', { method: 'POST', body: { logos: S.settings?.logos === false } }); await load('settings'); } catch (e) { C.toast(e.message, true); } });
     el.querySelector('#fin-al').onsubmit = async e => { e.preventDefault(); const g = e.target; try { await C.api('/api/finance/alerts', { method: 'POST', body: { limits: g.limits.checked, shortfalls: g.short.checked, payments: g.pay.checked, paymentsOver: toMinor(g.over.value) || 0, unusual: g.unusual.checked, unusualOver: toMinor(g.unover.value) || 0, priceRises: g.rises.checked, pace: g.pace.checked, paceOver: toMinor(g.paceover.value) || 3000, daily: g.daily.checked, dailyHour: Number(g.dhour.value), checkins: g.checkins.checked, quiet: g.qon.checked ? { from: g.qf.value, to: g.qt.value } : null } }); C.toast('Saved'); await load(); } catch (err) { C.toast(err.message, true); } };
     agentCard(el).catch(() => {}); shortcutCard(el).catch(() => {});

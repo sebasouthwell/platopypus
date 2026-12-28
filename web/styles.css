@@ -2025,8 +2025,8 @@ body.cx { min-height: 100%; }
 .fin-coming { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rail); }
 .fin-coming:first-child { border-top: 0; padding-top: 2px; }
 .fin-coming .a { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fin-src { display: block; font-size: 11.5px; color: var(--dim); margin-top: 2px; }
-.fin-src.warn { color: var(--brass); }
+.fin-psrc { display: block; font-size: 11.5px; color: var(--dim); margin-top: 2px; }
+.fin-psrc.warn { color: var(--brass); }
 .fin-pricebar { display: flex; align-items: center; gap: 10px; margin: -2px 0 12px; flex-wrap: wrap; }
 .fin-findprice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(63,211,154,.35); background: rgba(63,211,154,.06); margin: 4px 0 10px; }
 .fin-findprice b { display: block; font-weight: 600; }
@@ -2074,3 +2074,39 @@ body.cx { min-height: 100%; }
 @media (prefers-reduced-motion: reduce) { .fin-bub.typing .dots i { animation: none; opacity: .7; } }
 .fin-chatsheet .fin-chat { scroll-behavior: auto; }
 .fin-plancard .fin-acts { margin-top: 8px; }
+/* Finance buttons: readable, with a clear main action per card */
+#page-finance .btn { color: var(--foam); min-height: 40px; padding: 9px 14px; font-size: 14px; font-weight: 600; border-radius: 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+#page-finance .btn svg.i { width: 16px; height: 16px; color: var(--mist); }
+#page-finance .btn:hover:not(:disabled) { border-color: rgba(255,255,255,.22); }
+#page-finance .btn.primary-ish { color: var(--brass); border-color: rgba(240,184,64,.5); background: rgba(240,184,64,.10); }
+#page-finance .btn.primary-ish svg.i { color: var(--brass); }
+#page-finance .btn.primary-ish:hover:not(:disabled) { border-color: var(--brass); background: rgba(240,184,64,.16); }
+#page-finance .btn.danger { color: var(--flare); border-color: rgba(244,106,92,.4); background: rgba(244,106,92,.07); }
+#page-finance .btn.danger svg.i { color: var(--flare); }
+#page-finance .btn.busy { pointer-events: none; opacity: .75; }
+#page-finance .btn.busy svg.i { animation: finSpin .9s linear infinite; }
+@keyframes finSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #page-finance .btn.busy svg.i { animation: none; } }
+.fin-src .fin-row-h b { font-size: 16px; }
+.fin-src p.muted { line-height: 1.45; }
+.fin-srcacts { align-items: center; }
+.fin-srcacts .sp { flex: 1; }
+.fin-srcacts .text-btn { font-size: 14px; }
+.text-btn.danger { color: var(--flare); }
+.fin-tabmap { margin: 10px 0 2px; display: grid; gap: 6px; }
+.fin-tabrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rail); }
+.fin-tabrow span { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-tabrow select { width: 100%; min-height: 38px; border-radius: 10px; background: var(--sea); color: var(--foam); border: 1px solid var(--rail); padding: 0 10px; font: inherit; font-size: 14px; }
+.fin-srcacts { flex-wrap: nowrap; gap: 12px; }
+.fin-srcacts .btn { flex: none; }
+.fin-srcacts .text-btn { white-space: nowrap; padding: 6px 0; }
+.fin-owncats { display: flex; flex-wrap: wrap; gap: 6px; }
+.fin-owncat { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 999px; background: var(--hull-2); border: 1px solid var(--rail); font-size: 13.5px; }
+.fin-owncat .i { width: 14px; height: 14px; color: var(--brass); }
+.fin-owncat button { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: var(--mist); }
+.fin-owncat button:hover { background: rgba(244,106,92,.15); color: var(--flare); }
+.fin-owncat button .i { color: inherit; width: 12px; height: 12px; }
+.fin-iconpick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 6px; }
+.fin-iconpick button { height: 40px; border-radius: 10px; border: 1px solid var(--rail); background: var(--sea); display: grid; place-items: center; color: var(--mist); }
+.fin-iconpick button.on { border-color: var(--brass); color: var(--brass); background: rgba(240,184,64,.1); }
+.fin-sortbtns { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }

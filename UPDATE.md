@@ -1353,6 +1353,21 @@ phone's Update button. Mechanism:
   lines by the items on their receipts; shop logos for well-known shops, fetched once from each shop's own site (no
   logo service; can be turned off). Ledger schema 6 (a prices table; unit price on holdings; a description and items
   on lines), added in place.
+- **2.44.1**: Finance fixes from real statements. **Merchants** are keyed by who was paid, not by the bank's phrase:
+  "DIRECT DEBIT PAYMENT TO…", "THIRD PARTY PAYMENT MADE TO…", "BILL PAYMENT VIA FASTER PAYMENT TO…", "BANK GIRO
+  CREDIT REF…" are stripped, an incoming faster payment is keyed by its sender, and the amount and rate after a comma
+  are dropped. Lines are keyed again once when the ledger opens, and the lines Finance placed itself are sorted again
+  (never the ones a person placed). **"Myself"** lines (moves between their own accounts or Spaces) are transfers.
+  **Write-ups**: 2.44.0 kept the queue of lines to write up in the same file as the write-up job's state, so the job
+  replaced its own queue and its first tool call failed; the queue now has its own file, and lines with words and no
+  write-up are queued again. **Your own categories** (Settings, or "New category…" on any line); removing one sends its
+  lines back to "to check". **Shop lookup**: an agent that is given only the names of shops Finance could not place
+  (no amounts, dates or people's names) looks them up with web search (no web fetch) and can only place those shops;
+  it runs after sorting when shops are left, or from Spending. **Trips abroad** need signs of being there: lines in a
+  local currency or in-person spending, not subscriptions or online shops registered abroad, booking sites, or shops
+  also used at home; at least three such lines on two or more days at two or more places. Clearer Finance buttons
+  (one main action per card; Disconnect as a quiet text button; a working state while they run), relative times on
+  source cards, and the Sheet's "New account" tabs show as such before the first read.
 
 ## Release checklist
 

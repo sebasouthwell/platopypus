@@ -938,7 +938,10 @@ async function handle(req, res) {
             // A shop's logo (listed shops only; fetched once from the shop's own site and cached in the Finance folder).
             if ((fm = rest.match(/^logo\/([a-z0-9.-]{3,60})$/)) && method === 'GET') { const lg = await finance.logoFile(fm[1]); if (!lg) return send(res, 404, { error: 'No logo.' }); res.writeHead(200, { 'Content-Type': lg.type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }); return res.end(fs.readFileSync(lg.file)); }
             if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/describe$/)) && method === 'POST') return send(res, 200, finance.describeLine(fm[1], (await body()).words));
+            if (rest === 'agent/lookup' && method === 'POST') return send(res, 200, await finance.startLookup());
             if (rest === 'agent/describe' && method === 'POST') return send(res, 200, await finance.startDescribe());
+            if (rest === 'categories' && method === 'POST') return send(res, 201, finance.addCategory(await body()));
+            if ((fm = rest.match(/^categories\/(c-[a-z0-9-]{1,45})\/delete$/)) && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm removing the category.' }); return send(res, 200, finance.removeCategory(fm[1])); }
             if (rest === 'today' && method === 'GET') return send(res, 200, finance.todayView(q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : undefined));
             if (rest === 'agent/prices' && method === 'POST') return send(res, 200, await finance.startPrices());
             if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})\/price$/)) && method === 'POST') return send(res, 200, finance.setHoldingPrice(fm[1], await body()));

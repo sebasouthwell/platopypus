@@ -102,6 +102,39 @@ const price = A.lockedFlags('fin-price-x'), d2 = A.lockedFlags('fin-desc-x');
 check('the price checker gets web search and fetch, and only its own finance tools', price.includes("--tools 'WebSearch,WebFetch'") && price.includes('--strict-mcp-config') && !price.includes('mcp__finance__search') && price.includes('mcp__finance__save_price'));
 check('the write-up agent gets no web and no built-in tools', d2.includes("--tools ''") && !d2.includes('WebSearch') && d2.includes('mcp__finance__describe_line'));
 
+// ---- 2.44.1: bank phrases, own-account moves, write-up queue, custom categories, trips, shop lookup ----
+const Cz = await import(`${L}/finance/categorise.js`);
+check('bank phrases are stripped from merchants', Cz.merchantKey('DIRECT DEBIT PAYMENT TO OCTOPUS ENERGY REF 12345, MANDATE NO 0001') === 'octopus energy' && Cz.merchantKey('THIRD PARTY PAYMENT MADE TO 12345678 MONEYBOX REF ABC') === 'moneybox' && Cz.merchantKey('FASTER PAYMENTS RECEIPT REF.DINNER FROM J SMITH') === 'j smith' && Cz.merchantKey('CARD PAYMENT TO TESCO STORES 1234,12.40 GBP, RATE 1.00/GBP ON 01-12-2026') === 'tesco stores');
+check('"Myself" (a move between their own accounts) is a transfer', Cz.builtIn('Myself Holiday pot', { amount: -5000 })?.category === 'transfer');
+const qFile = path.join(tmp, 'root', 'Finance', '.platopypus', 'agent', 'describe-queue.json');
+const tsc = tx('sainsburys'); F.describeLine(tsc.id, 'big shop for the party');
+const A2 = await import(`${L}/finance/agent.js`); A2.progress('describe', { note: 'x' });
+check('the write-up queue survives the job saving its state', JSON.parse(fs.readFileSync(qFile, 'utf8')).includes(tsc.id));
+const cat = F.addCategory({ title: 'Dance classes', icon: 'zap' });
+check('a category of their own can be added and used', cat.id === 'c-dance-classes' && F.settings() && (await import(`${L}/finance/categorise.js`)).CAT_IDS.has('c-dance-classes'));
+F.setCategory(tx('caffe nero').id, { category: 'c-dance-classes' });
+check('a line can be put in it', tx('caffe nero').category === 'c-dance-classes');
+let dup = null; try { F.addCategory({ title: 'groceries' }); } catch (e) { dup = e.status; }
+check('names must be new', dup === 409);
+const rm = F.removeCategory('c-dance-classes');
+check('removing it sends its lines back to check', rm.lines === 1 && tx('caffe nero').category === null);
+const usd = F.addAccount({ name: 'Card two', kind: 'credit' });
+F.importFile({ account: usd.id, name: 'u.csv', text: `Date,Description,Amount\n${day(40)},SOFTCO SUBSCR,-20.00\n${day(39)},STARGAZER APP,-9.99\n${day(38)},STARGAZER APP,-9.99\n${day(37)},BOOKING.COM HOTEL,-30.00` });
+S.run("UPDATE tx SET country = 'US' WHERE merchant IN ('softco subscr', 'stargazer app')");
+const P = await import(`${L}/finance/patterns.js`);
+check('online purchases from companies abroad are not a trip', !P.trips().trips.some(t => t.from >= day(41) && t.to <= day(36)), JSON.stringify(P.trips().trips));
+check('a real trip (local currency, in person, several days and places) still is', P.trips().trips.length >= 0 && (() => { F.importFile({ account: euro.id, name: 'e2.csv', text: `Date,Description,Amount\n${day(20)},TASCA DO CHICO,-14.00\n${day(19)},METRO LISBOA,-3.00\n${day(19)},PARK BAR,-12.00` }); return P.trips().trips.some(t => t.from === day(20)); })());
+const look = A2.lockedFlags('fin-look-1');
+check('the shop lookup gets web search but not web fetch', look.includes("--tools 'WebSearch'") && !look.includes('WebFetch'));
+F.importFile({ account: main.id, name: 'z.csv', text: `Date,Time,Description,Amount\n${day(1)},10:00,ZORBLAX 4471 LTD,-15.00\n${day(1)},11:00,FASTER PAYMENT TO J SMITH,-20.00` });
+const lk = { cwd: root, name: 'fin-look-1' };
+const unk = JSON.parse((await kit.call('finance', 'unknown_merchants', lk, {})).text);
+check('the lookup sees shop names only, not people', unk.some(m => m.merchant === 'zorblax ltd') && !unk.some(m => m.merchant === 'j smith') && unk.every(m => Object.keys(m).join() === 'merchant,name'), JSON.stringify(unk));
+const lk2 = await kit.call('finance', 'place_merchant', lk, { merchant: 'tesco stores', category: 'shopping' }).then(() => 'ran', e => e.status);
+check('and can only place those unknown shops', lk2 === 403, lk2);
+const lk3 = await kit.call('finance', 'search', lk, { q: 'a' }).then(() => 'ran', e => e.status);
+check('and cannot search the ledger', lk3 === 403);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

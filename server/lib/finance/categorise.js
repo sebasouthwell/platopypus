@@ -27,14 +27,30 @@ export const CATEGORIES = [
     { id: 'other', title: 'Other', icon: 'more_h' },
 ];
 export const CAT_IDS = new Set(CATEGORIES.map(c => c.id));
+// A person's own categories (2.44.1), kept in Finance's settings and listed after the built-in ones (before the
+// money-movement ones: income, transfers, saving…). The same array everywhere, so every list picks them up.
+const BUILT = CATEGORIES.slice();
+export const CUSTOM_ICONS = ['pin', 'package', 'zap', 'globe', 'briefcase', 'user', 'image', 'rocket', 'anchor', 'activity', 'clock', 'home'];
+export function setCustom(list = []) {
+    const own = (Array.isArray(list) ? list : []).filter(c => /^c-[a-z0-9-]{1,40}$/.test(c?.id || '') && c.title).map(c => ({ id: c.id, title: String(c.title).slice(0, 40), icon: CUSTOM_ICONS.includes(c.icon) ? c.icon : 'pin', custom: true }));
+    const cut = BUILT.findIndex(c => ['income', 'money-in', 'transfer', 'saving', 'investing'].includes(c.id));
+    const at = cut < 0 ? BUILT.length : cut;
+    CATEGORIES.length = 0; CATEGORIES.push(...BUILT.slice(0, at), ...own, ...BUILT.slice(at));
+    CAT_IDS.clear(); for (const c of CATEGORIES) CAT_IDS.add(c.id);
+}
 // Categories that are not spending (they never count towards spent, limits or the forecast).
 export const NOT_SPEND = new Set(['income', 'money-in', 'transfer', 'saving', 'investing']);
 
 // Card-network noise in front of or behind the merchant name.
-const PREFIX = /^(crv\*|curve\*|sq \*|sq\*|sumup \*|sumup\*|zettle_\*|ztl\*|iz \*|izettle\*|paypal \*|pp\*|sp \*|tst\* |gpay \*|apple pay |card payment to |card purchase |pos |visa |contactless |cnp |debit card |purchase |payment to |bill payment to |direct debit to |dd |so |standing order to |faster payment to |fps |to |from )+/i;
+const PREFIX = /^(crv\*|curve\*|sq \*|sq\*|sumup \*|sumup\*|zettle_\*|ztl\*|iz \*|izettle\*|paypal \*|pp\*|sp \*|tst\* |gpay \*|apple pay |card payment to |card purchase |pos |visa |contactless |cnp |debit card |purchase |direct debit payment to |direct debit payment |bill payment via faster payment to |bill payment via faster payment |bill payment via |third party payment made to |third party payment made |third party payment to |third party payment |bank giro credit ref |bank giro credit |standing order via faster payment to |faster payments receipt |credit from |transfer to |transfer from |payment to |bill payment to |direct debit to |dd |so |standing order to |faster payment to |fps |to |from )+/i;
+// Bank-statement version of the merchant key (2): UK banks' fixed phrases ("DIRECT DEBIT PAYMENT TO …", "THIRD PARTY
+// PAYMENT MADE TO …") are stripped so lines group by who was paid; an incoming faster payment is keyed by its sender.
+export const MERCHANT_KEY_VERSION = 2;
 export function merchantKey(raw) {
-    let s = String(raw || '').toLowerCase();
+    let s = String(raw || '').toLowerCase().trim();
+    const fromWho = s.match(/^faster payments? receipt\b.*?\bfrom\s+(.+)$/); if (fromWho) s = fromWho[1];
     s = s.replace(PREFIX, '');
+    s = s.replace(/^ref[ .:]\S*\s+/, '').split(',')[0];   // a leading reference; the amount and rate after a comma
     s = s.replace(/\b(on|at)\s+\d{1,2}[ /-]\w{3,9}([ /-]\d{2,4})?\b.*$/, '')     // "on 12 Jan" and the rest
         .replace(/\b\d{2}[/.-]\d{2}([/.-]\d{2,4})?\b.*$/, '')                     // trailing dates
         .replace(/\b(gb|gbr|uk|london|manchester|leeds|sheffield|birmingham|glasgow|edinburgh|bristol|liverpool)\b.*$/, '')
@@ -49,7 +65,7 @@ export const viaWrapper = raw => /^(crv\*|curve\*)/i.test(String(raw || '').trim
 const KW = [
     // Paying off a credit card from another account moves money between their own accounts: not spending (the card's
     // own lines are the spending).
-    ['transfer', /\b(amex payment|american express payment|barclaycard payment|capital one payment|mbna payment|vanquis payment|aqua card payment|credit card payment|card repayment|payment received|payment thank you|thank you for your payment|directdebit payment - thank you)\b/],
+    ['transfer', /^myself\b|\b(amex payment|american express payment|barclaycard payment|capital one payment|mbna payment|vanquis payment|aqua card payment|credit card payment|card repayment|payment received|payment thank you|thank you for your payment|directdebit payment - thank you)\b/],
     ['groceries', /\b(tesco|sainsbury'?s?|asda|aldi|lidl|morrisons|waitrose|co-?op|coop|iceland|m&s food|marks ?& ?spencer food|ocado|farmfoods|spar|londis|budgens|nisa|heron foods|costcutter|one stop|premier stores|whole foods|grocer|supermarket|food ?store)\b/],
     ['nights-out', /\b(bar|pub|inn|tavern|arms|brewdog|wetherspoon|spoons|nightclub|club|cocktail|brewery|taproom|tap room|lounge|wine bar)\b/],
     ['eating-out', /\b(restaurant|caf[eé]|caff[eè]?|caffe nero|coffee|pastelaria|padaria|tasca|taberna|trattoria|osteria|pizzeria|boulangerie|brasserie|patisserie|konditorei|cervecer[ií]a|costa|starbucks|pret|greggs|mcdonald|kfc|nando|burger|pizza|domino|papa john|subway|leon|wagamama|itsu|deliveroo|just eat|uber ?eats|five guys|chipotle|bakery|kitchen|grill|diner|noodle|sushi|kebab|chippy|fish & chips|tortilla|wasabi|pasty|bistro|eatery|takeaway)\b/],

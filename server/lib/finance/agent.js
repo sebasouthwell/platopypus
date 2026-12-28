@@ -32,6 +32,9 @@ export const JOB_TOOLS = {
     'fin-price': ['price_list', 'save_price', 'job_progress', 'job_done'],
     // Writing up lines from the person's own words: only those lines, the categories, and saving the write-up.
     'fin-desc': ['notes_to_tidy', 'categories', 'describe_line', 'job_progress', 'job_done'],
+    // Looking up shops it does not know: their names only (no amounts, dates or people), web search but no web fetch
+    // (a search cannot send anything to a site someone chose), and it can only place those shops.
+    'fin-look': ['unknown_merchants', 'categories', 'place_merchant', 'job_progress', 'job_done'],
     'fin-chat': ['summary', 'search', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'job_progress', 'job_done'],
 };
 export const jobOfShell = name => Object.keys(JOB_TOOLS).find(p => String(name || '').startsWith(p + '-')) || null;
@@ -44,9 +47,9 @@ export const MAIL_WRITE_TOOLS = ['send_message', 'create_draft', 'update_draft',
 // Gmail read tools are allowed; its write tools are refused outright.
 export function lockedFlags(name) {
     const job = jobOfShell(name); if (!job) return null;
-    const mail = job === 'fin-mail', web = job === 'fin-price';
-    const allow = [...JOB_TOOLS[job].map(t => `mcp__finance__${t}`), ...(mail ? MAIL_READ_TOOLS : []), ...(web ? ['WebSearch', 'WebFetch'] : [])];
-    return `--permission-mode default --tools '${web ? 'WebSearch,WebFetch' : ''}' --mcp-config '{"mcpServers":{"finance":{"command":"plato-mcp","args":["finance"]}}}'${mail ? '' : ' --strict-mcp-config'} --allowedTools '${allow.join(',')}'${mail ? ` --disallowedTools '${MAIL_WRITE_TOOLS.join(',')}'` : ''}`;
+    const mail = job === 'fin-mail', web = job === 'fin-price' ? ['WebSearch', 'WebFetch'] : job === 'fin-look' ? ['WebSearch'] : [];
+    const allow = [...JOB_TOOLS[job].map(t => `mcp__finance__${t}`), ...(mail ? MAIL_READ_TOOLS : []), ...web];
+    return `--permission-mode default --tools '${web.join(',')}' --mcp-config '{"mcpServers":{"finance":{"command":"plato-mcp","args":["finance"]}}}'${mail ? '' : ' --strict-mcp-config'} --allowedTools '${allow.join(',')}'${mail ? ` --disallowedTools '${MAIL_WRITE_TOOLS.join(',')}'` : ''}`;
 }
 export const JOBS = {
     categorise: { title: 'Sort the lines Finance could not place', resumable: true },
@@ -54,6 +57,7 @@ export const JOBS = {
     chat: { title: 'Answer in the chat', resumable: false },
     prices: { title: 'Check fund and share prices', resumable: false },
     describe: { title: 'Write up lines from your notes', resumable: true },
+    lookup: { title: 'Look up shops Finance does not know', resumable: false },
 };
 export const job = kind => readJson(A('agent', `${kind}.json`), { kind, status: 'idle' });
 const saveJob = j => writeJson(A('agent', `${j.kind}.json`), j);
@@ -63,7 +67,7 @@ export async function start(kind, prompt, { by = 'phone', fresh = false } = {}) 
     if (!runner) throw httpError(503, 'Agents are not available on this box (the agent user is not set up).');
     const j = job(kind);
     if (j.status === 'running' && j.shell && alive(j.shell)) throw httpError(409, 'That is already running.');
-    const shell = await runner(prompt, { categorise: 'fin-sort', email: 'fin-mail', prices: 'fin-price', describe: 'fin-desc' }[kind] || 'fin-chat');
+    const shell = await runner(prompt, { categorise: 'fin-sort', email: 'fin-mail', prices: 'fin-price', describe: 'fin-desc', lookup: 'fin-look' }[kind] || 'fin-chat');
     const next = { kind, status: 'running', shell, started: Date.now(), by, cursor: fresh ? null : j.cursor ?? null, attempts: j.status === 'paused' ? (j.attempts || 0) + 1 : 0, summary: null, note: null };
     saveJob(next); return next;
 }
