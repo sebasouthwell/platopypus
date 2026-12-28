@@ -36,14 +36,18 @@ export function allowedFolder(dir) {
     const a = info(); if (!a) return false;
     const real = fs.realpathSync(dir);
     // Agent scratch folders live under its home; root's ~/scratch is not reachable for this user.
-    const roots = [path.join(config.root, 'Projects'), path.join(config.root, 'Research'), path.join(config.root, 'Lab'), path.join(config.root, 'Cases'), path.join(config.root, 'Jobs'), a.home].map(r => { try { return fs.realpathSync(r); } catch { return r; } });
+    const roots = [path.join(config.root, 'Projects'), path.join(config.root, 'Research'), path.join(config.root, 'Lab'), path.join(config.root, 'Cases'), path.join(config.root, 'Jobs'), path.join(config.root, 'Finance'), a.home].map(r => { try { return fs.realpathSync(r); } catch { return r; } });
     return roots.some(r => real === r || real.startsWith(r + path.sep));
 }
 
 // Group-writable for porthole-dev with setgid folders, so root and agent shells can share a project.
+// Finance's folder is never made group-writable as a whole: its ledger, keys and statements are the service's own.
+// Finance sets the two folders agents need itself (finance/index.js).
+const inFinanceRoot = dir => { const f = path.join(config.root, 'Finance'); const r = path.resolve(dir); return r === f || r.startsWith(f + path.sep); };
 export async function prepareFolder(dir) {
     const a = info(); if (!a) throw httpError(412, 'The agent user does not exist on this box yet (re-run the installer).');
     if (!allowedFolder(dir)) throw httpError(403, 'Agent-user shells start in a project under /Projects, a scratch folder or the agent home.');
+    if (inFinanceRoot(dir)) return false;
     try {
         const st = fs.statSync(dir);
         const groupOk = (await run('stat', ['-c', '%G', dir])).stdout.trim() === GROUP;
@@ -66,7 +70,7 @@ export async function folderReady(dir) {
 // "Make agent-ready" from Files: the whole tree, even when the top folder already looks right.
 export async function makeReady(dir) {
     if (!info()) throw httpError(412, 'The agent user does not exist on this box yet (re-run the installer).');
-    if (!allowedFolder(dir) || path.resolve(dir) === info().home) throw httpError(403, 'Only project folders under /Projects can be made agent-ready.');
+    if (!allowedFolder(dir) || path.resolve(dir) === info().home || inFinanceRoot(dir)) throw httpError(403, 'Only project folders under /Projects can be made agent-ready.');
     await makeGroupWritable(dir);
     return folderReady(dir);
 }

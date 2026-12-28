@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import zlib from 'node:zlib';
 import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -11,6 +12,9 @@ import { pipeline } from 'node:stream/promises';
 export const DEFAULT_SKIP = ['node_modules', '.git', '.platopypus', '__pycache__', '.venv', '.terraform'];
 const MAX_ENTRIES = 65535, MAX_BYTES = 0xFFFFFFFF - 1;
 const STORED_EXT = new Set(['.zip', '.gz', '.tgz', '.xz', '.zst', '.7z', '.rar', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.mp4', '.mov', '.mkv', '.mp3', '.m4a', '.ogg', '.woff2', '.pdf']);
+// Finance's ledger and statements never go into a zip (they are only reachable through the Finance app).
+const FIN = () => path.join(path.resolve(process.env.PORTHOLE_ROOT || process.env.PLATO_ROOT || os.homedir()), 'Finance');
+const sealedFinance = abs => { const f = FIN(); return abs === path.join(f, 'imports') || abs.startsWith(path.join(f, 'imports') + path.sep) || abs.startsWith(path.join(f, 'ledger.sqlite')); };
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // What would go in: files and folders (paths relative to the folder), total size, and what was skipped.
@@ -23,6 +27,7 @@ export async function plan(root, { skip = DEFAULT_SKIP } = {}) {
         for (const ent of list) {
             const r = rel ? `${rel}/${ent.name}` : ent.name;
             if (skip.includes(ent.name)) { skipped.set(ent.name, (skipped.get(ent.name) || 0) + 1); continue; }
+            if (sealedFinance(path.join(root, r))) { skipped.set(ent.name, (skipped.get(ent.name) || 0) + 1); continue; }
             if (ent.isSymbolicLink()) { links++; continue; }
             if (ent.isDirectory()) { entries.push({ rel: r, dir: true, mtime: (await fsp.stat(path.join(root, r)).catch(() => null))?.mtime || new Date() }); await walk(r); }
             else if (ent.isFile()) { const st = await fsp.stat(path.join(root, r)).catch(() => null); if (!st) continue; entries.push({ rel: r, dir: false, size: st.size, mtime: st.mtime, mode: st.mode }); bytes += st.size; }

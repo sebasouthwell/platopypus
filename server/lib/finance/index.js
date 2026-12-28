@@ -1,0 +1,1175 @@
+// Finance: a money console around one person. Everything lives in /Finance on the box (never pushed anywhere):
+//
+//   .platopypus/finance.json   settings: payday rule, home currency, saving objective, main income (no secrets)
+//   .platopypus/agent/         agent jobs' saved state (so a job stopped by a usage limit picks up where it left off)
+//   ledger.sqlite              accounts, transactions, tags, merchants, rules (finance/store.js; service-only, 0600)
+//   imports/                   statement files as uploaded (service-only, 0700)
+//   log.jsonl                  what was imported, categorised and changed, and by whom
+//
+// Sources (phase 0): statement import (CSV with a saved column mapping, OFX, QIF) and manual accounts.
+// Income is the pay cheque only: a credit matching the main-income rule. Other credits are "money in" and never count
+// as income, spending, limits or forecasts. Transfers between the person's own accounts are paired and left out.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { config } from '../config.js';
+import { record } from '../audit.js';
+import * as agentUser from '../agentuser.js';
+import * as S from './store.js';
+import * as P from './parse.js';
+import * as C from './categorise.js';
+import * as Pay from './payday.js';
+import * as FX from './fx.js';
+import * as Bills from './bills.js';
+import * as Plan from './plan.js';
+import * as Starling from './sources/starling.js';
+import * as Sheets from './sources/sheets.js';
+import * as Patterns from './patterns.js';
+import * as Plans from './plans.js';
+import * as Agent from './agent.js';
+import * as Inv from './invest.js';
+import * as Invest from './sources/invest.js';
+import * as Monzo from './sources/monzo.js';
+import * as Coinbase from './sources/coinbase.js';
+import os from 'node:os';
+import * as prompts from '../prompts.js';
+import * as Shortcuts from '../kit/shortcuts.js';
+import * as vault from '../vault.js';
+export { CATEGORIES } from './categorise.js';
+export const PAYDAY_RULES = Pay.RULE_TITLES;
+Bills.setExtraDue((from, to) => Plans.dueInstalments(from, to));
+
+export const ROOT = path.join(config.root, 'Finance');
+const F = (...x) => path.join(ROOT, ...x);
+const DB = () => F('ledger.sqlite');
+function httpError(status, message, extra = {}) { const e = new Error(message); e.status = status; Object.assign(e, extra); return e; }
+const readJson = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, v, mode = 0o600) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(v, null, 2), { mode }); fs.renameSync(t, f); };
+const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const id = p => `${p}${crypto.randomBytes(4).toString('hex')}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const CCY = /^[A-Z]{3}$/;
+export const ready = () => fs.existsSync(F('.platopypus', 'finance.json'));
+export function inFinance(dir) { const rel = path.relative(ROOT, path.resolve(String(dir || ''))); return !rel.startsWith('..') && !path.isAbsolute(rel) && ready(); }
+
+// ---------- set up and settings ----------
+const DEFAULTS = { configured: false, homeCurrency: 'GBP', payday: { type: 'last-working' }, holidayRegion: 'england-and-wales', savingObjective: 0, income: { match: '', minAmount: 0 }, created: null };
+// The ledger is opened by the server only (bin/finance setup just makes the folder), so one process owns it.
+export async function setup({ open = true } = {}) {
+    fs.mkdirSync(F('.platopypus', 'agent'), { recursive: true }); fs.mkdirSync(F('imports'), { recursive: true });
+    try { fs.chmodSync(F('imports'), 0o700); } catch { /* windows */ }
+    if (!ready()) writeJson(F('.platopypus', 'finance.json'), { ...DEFAULTS, created: Date.now() });
+    if (open) await openDb();
+    writeBrief();
+    // The folder itself is shared with the agent user (for its shells and the brief); the ledger and imports are not.
+    try { const a = agentUser.info(); if (a && process.getuid?.() === 0) { for (const d of [ROOT, F('.platopypus')]) { fs.chownSync(d, 0, a.gid); fs.chmodSync(d, 0o2770); } } } catch { /* best effort */ }
+    return settings();
+}
+let opened = false;
+export async function openDb() {
+    if (!ready()) throw httpError(409, 'Finance is not set up yet.', { needSetup: true });
+    if (!opened || !S.isOpen()) { await S.open(DB()); opened = true; Pay.loadHolidays(F('.platopypus', 'bank-holidays.json')); Pay.refreshHolidays().catch(() => {}); }
+}
+export function settings() {
+    const s = { ...DEFAULTS, ...(readJson(F('.platopypus', 'finance.json'), {}) || {}) };
+    return { ...s, ready: ready() };
+}
+export function setSettings(b = {}, by = 'phone') {
+    if (!ready()) throw httpError(409, 'Set up Finance first.');
+    const s = readJson(F('.platopypus', 'finance.json'), {}) || {};
+    if (b.homeCurrency !== undefined) { const c = String(b.homeCurrency).toUpperCase(); if (!CCY.test(c)) throw httpError(400, 'Currency is a three-letter code, like GBP.'); s.homeCurrency = c; }
+    if (b.payday !== undefined) {
+        const p = b.payday || {}; const t = String(p.type || '');
+        if (t === 'last-working') s.payday = { type: t };
+        else if (t === 'fixed') { const d = Math.round(Number(p.day)); if (!(d >= 1 && d <= 31)) throw httpError(400, 'Pick a day from 1 to 31.'); s.payday = { type: t, day: d, shift: ['before', 'after', 'none'].includes(p.shift) ? p.shift : 'before' }; }
+        else if (t === 'last-weekday') { const w = Math.round(Number(p.weekday)); if (!(w >= 0 && w <= 6)) throw httpError(400, 'Pick a weekday.'); s.payday = { type: t, weekday: w }; }
+        else throw httpError(400, 'Payday is last-working, fixed or last-weekday.');
+    }
+    if (b.savingObjective !== undefined) { const n = Math.round(Number(b.savingObjective)); if (!(n >= 0 && n < 1e9)) throw httpError(400, 'Saving objective is an amount in pence, 0 or more.'); s.savingObjective = n; }
+    if (b.configured) s.configured = true;
+    if (b.income !== undefined) s.income = { match: clip(b.income?.match, 80), minAmount: Math.max(0, Math.round(Number(b.income?.minAmount) || 0)) };
+    writeJson(F('.platopypus', 'finance.json'), s);
+    log({ kind: 'settings', by, what: 'Settings changed' });
+    if (b.income !== undefined) reapplyIncome();
+    return settings();
+}
+
+// ---------- log ----------
+export function log(ev) { try { fs.appendFileSync(F('log.jsonl'), JSON.stringify({ at: Date.now(), ...ev }) + '\n', { mode: 0o600 }); } catch { /* not set up */ } }
+export function readLog(n = 200) { try { return fs.readFileSync(F('log.jsonl'), 'utf8').trim().split('\n').slice(-n).map(l => JSON.parse(l)).reverse(); } catch { return []; } }
+
+// ---------- accounts ----------
+const KINDS = ['current', 'savings', 'credit', 'investment', 'pay-later', 'cash', 'other'];
+const acctView = a => ({ id: a.id, name: a.name, kind: a.kind, source: a.source, currency: a.currency, balance: a.balance, balanceHome: a.currency === settings().homeCurrency ? a.balance : FX.toHome(a.balance, a.currency, settings().homeCurrency), balanceAt: a.balance_at, closed: !!a.closed, lastSync: a.last_sync, hasMapping: !!a.mapping, count: a.count ?? undefined, first: a.first ?? undefined, last: a.last ?? undefined });
+export function accounts() {
+    return S.all(`SELECT a.*, (SELECT COUNT(*) FROM tx WHERE account = a.id) AS count, (SELECT MIN(booked) FROM tx WHERE account = a.id) AS first, (SELECT MAX(booked) FROM tx WHERE account = a.id) AS last FROM accounts a ORDER BY a.closed, a.created`).map(acctView);
+}
+export function addAccount(b = {}, by = 'phone') {
+    const name = clip(b.name, 60); if (!name) throw httpError(400, 'Give the account a name.');
+    const kind = KINDS.includes(b.kind) ? b.kind : 'current';
+    const currency = String(b.currency || settings().homeCurrency).toUpperCase(); if (!CCY.test(currency)) throw httpError(400, 'Currency is a three-letter code.');
+    const source = b.source === 'manual' ? 'manual' : 'import';
+    const a = { id: id('a'), name, kind, source, currency };
+    S.run('INSERT INTO accounts (id, name, kind, source, currency, created) VALUES (?, ?, ?, ?, ?, ?)', a.id, name, kind, source, currency, Date.now());
+    if (b.balance !== undefined && b.balance !== null && b.balance !== '') setBalance(a.id, b.balance, by);
+    log({ kind: 'account', by, what: `Added account ${name}` });
+    return acctView(S.get('SELECT * FROM accounts WHERE id = ?', a.id));
+}
+const acct = aid => { const a = S.get('SELECT * FROM accounts WHERE id = ?', String(aid || '')); if (!a) throw httpError(404, 'No such account.'); return a; };
+export function updateAccount(aid, b = {}, by = 'phone') {
+    const a = acct(aid);
+    if (b.name !== undefined) { const n = clip(b.name, 60); if (!n) throw httpError(400, 'Give the account a name.'); S.run('UPDATE accounts SET name = ? WHERE id = ?', n, a.id); }
+    if (b.kind !== undefined) { if (!KINDS.includes(b.kind)) throw httpError(400, 'Unknown account kind.'); S.run('UPDATE accounts SET kind = ? WHERE id = ?', b.kind, a.id); }
+    if (b.closed !== undefined) S.run('UPDATE accounts SET closed = ? WHERE id = ?', b.closed ? 1 : 0, a.id);
+    if (b.balance !== undefined) setBalance(a.id, b.balance, by);
+    return acctView(S.get('SELECT * FROM accounts WHERE id = ?', a.id));
+}
+function setBalance(aid, v, by) {
+    const n = typeof v === 'number' ? Math.round(v) : P.money(v); if (n === null || !Number.isFinite(n)) throw httpError(400, 'Balance is an amount.');
+    S.run('UPDATE accounts SET balance = ?, balance_at = ? WHERE id = ?', n, today(), aid);
+    log({ kind: 'account', by, what: 'Balance set by hand' });
+}
+export function removeAccount(aid, by = 'phone') {
+    const a = acct(aid);
+    S.tx(() => { S.run('DELETE FROM tx_tags WHERE tx IN (SELECT id FROM tx WHERE account = ?)', a.id); S.run('UPDATE tx SET matched_to = NULL, kind = CASE WHEN kind = \'transfer\' THEN \'spend\' ELSE kind END WHERE matched_to IN (SELECT id FROM tx WHERE account = ?)', a.id); S.run('DELETE FROM tx WHERE account = ?', a.id); S.run('DELETE FROM imports WHERE account = ?', a.id); S.run('DELETE FROM accounts WHERE id = ?', a.id); });
+    record('finance', 'account-removed', { by, detail: a.name });
+    log({ kind: 'account', by, what: `Removed account ${a.name} and its transactions` });
+    return { ok: true };
+}
+
+// ---------- import ----------
+// Step 1: preview. The file is parsed in memory, nothing is written; CSV gets a guessed mapping to confirm.
+const MAX_FILE = 8 * 1024 * 1024;
+function fileText(b) {
+    const text = typeof b.text === 'string' ? b.text : typeof b.data === 'string' ? Buffer.from(b.data, 'base64').toString('utf8') : null;
+    if (!text) throw httpError(400, 'Choose a statement file.'); if (text.length > MAX_FILE) throw httpError(413, 'That file is over 8 MB; split it by year.');
+    return text;
+}
+export function preview(b = {}) {
+    const text = fileText(b); const format = P.formatOf(b.name, text);
+    if (format !== 'csv') {
+        const r = format === 'ofx' ? P.fromOfx(text) : P.fromQif(text, b.order || 'dmy');
+        return { format, rows: r.rows.length, sample: r.rows.slice(0, 10), currency: r.currency || null, balance: r.balance ?? null, range: range(r.rows) };
+    }
+    const rows = P.csvRows(text); const a = b.account ? acct(b.account) : null;
+    const mapping = b.mapping || (a?.mapping ? JSON.parse(a.mapping) : P.guessMapping(rows));
+    const parsed = P.fromCsv(rows, mapping);
+    return { format, header: mapping.header ? rows[0] : null, raw: rows.slice(0, 8), columns: Math.max(...rows.slice(0, 20).map(r => r.length)), mapping, rows: parsed.rows.length, bad: parsed.bad.slice(0, 20), badCount: parsed.bad.length, sample: parsed.rows.slice(0, 10), range: range(parsed.rows), savedMapping: !!a?.mapping && !b.mapping };
+}
+const range = rows => rows.length ? { from: rows.reduce((m, r) => (r.date < m ? r.date : m), rows[0].date), to: rows.reduce((m, r) => (r.date > m ? r.date : m), rows[0].date) } : null;
+
+// Step 2: import into an account. Rows already there (same key) are skipped, so the same statement can be imported
+// again, or an overlapping one, without doubling anything.
+export function importFile(b = {}, by = 'phone') {
+    const a = acct(b.account); const text = fileText(b); const format = P.formatOf(b.name, text);
+    let r;
+    if (format === 'csv') {
+        const rows = P.csvRows(text); const mapping = b.mapping || (a.mapping ? JSON.parse(a.mapping) : P.guessMapping(rows));
+        r = P.fromCsv(rows, mapping);
+        S.run('UPDATE accounts SET mapping = ? WHERE id = ?', JSON.stringify(mapping), a.id);
+    } else r = format === 'ofx' ? P.fromOfx(text) : P.fromQif(text, b.order || 'dmy');
+    if (!r.rows.length) throw httpError(400, 'No transactions found in that file. Check the columns.');
+    const imp = id('i'); const file = `${imp}-${clip(b.name, 80).replace(/[^\w.-]+/g, '_') || 'statement'}`;
+    try { fs.writeFileSync(F('imports', file), text, { mode: 0o600 }); } catch { /* keep going: the ledger is what matters */ }
+    const s = settings(); const rules = loadRules(); const merchants = loadMerchants();
+    const ins = []; let skipped = 0;
+    S.tx(() => {
+        for (const row of r.rows) {
+            const currency = row.currency && CCY.test(row.currency) ? row.currency : a.currency;
+            const t = { id: id('t'), account: a.id, key: row.key, booked: row.date, time: row.time, amount: row.amount, currency, raw: row.raw, merchant: C.merchantKey(row.raw) };
+            const home = currency === s.homeCurrency ? t.amount : null;   // other currencies: converted when rates arrive (phase 1)
+            const res = S.run(`INSERT OR IGNORE INTO tx (id, account, source_key, booked, time, amount, currency, amount_home, fx, raw, merchant, kind, import_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                t.id, t.account, t.key, t.booked, t.time, t.amount, t.currency, home ?? t.amount, home === null ? null : 1, t.raw, t.merchant, t.amount < 0 ? 'spend' : 'money_in', imp, Date.now());
+            if (res.changes) ins.push(t); else skipped++;
+        }
+        const last = r.rows.filter(x => x.balance !== null && x.balance !== undefined).sort((x, y) => (x.date < y.date ? -1 : 1)).pop();
+        const bal = r.balance ?? last?.balance ?? null;
+        if (bal !== null) S.run('UPDATE accounts SET balance = ?, balance_at = ? WHERE id = ?', bal, r.balanceAt || last?.date || today(), a.id);
+        S.run('UPDATE accounts SET last_sync = ? WHERE id = ?', Date.now(), a.id);
+        S.run('INSERT INTO imports (id, account, file, format, rows, added, skipped, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', imp, a.id, file, format, r.rows.length, ins.length, skipped, Date.now());
+        for (const t of ins) applyClassification(t, rules, merchants, s);
+    });
+    const paired = pairTransfers(ins.map(t => t.id));
+    try { Plans.linkNew(ins.map(t => t.id)); Plans.matchInstalments(); } catch { /* plans are best effort */ }
+    try { mergeTaps(ins.map(t => t.id)); changedHook?.(); } catch { /* best effort */ }
+    log({ kind: 'import', by, what: `Imported ${ins.length} into ${a.name} (${skipped} already there)`, account: a.id });
+    return { added: ins.length, skipped, bad: r.bad.length, paired, range: range(r.rows), toCheck: toCheckCount() };
+}
+export function imports(aid) { return S.all('SELECT id, account, format, rows, added, skipped, at FROM imports WHERE (? IS NULL OR account = ?) ORDER BY at DESC LIMIT 100', aid || null, aid || null); }
+export function undoImport(iid, by = 'phone') {
+    const im = S.get('SELECT * FROM imports WHERE id = ?', String(iid || '')); if (!im) throw httpError(404, 'No such import.');
+    S.tx(() => { S.run('DELETE FROM tx_tags WHERE tx IN (SELECT id FROM tx WHERE import_id = ?)', im.id); S.run('UPDATE tx SET matched_to = NULL, kind = CASE WHEN kind = \'transfer\' THEN (CASE WHEN amount < 0 THEN \'spend\' ELSE \'money_in\' END) ELSE kind END WHERE matched_to IN (SELECT id FROM tx WHERE import_id = ?)', im.id); const n = S.run('DELETE FROM tx WHERE import_id = ?', im.id).changes; S.run('DELETE FROM imports WHERE id = ?', im.id); log({ kind: 'import', by, what: `Undid an import (${n} transactions removed)` }); });
+    try { fs.unlinkSync(F('imports', im.file)); } catch { /* gone */ }
+    return { ok: true };
+}
+
+// ---------- categorising ----------
+const loadRules = () => S.all('SELECT * FROM rules ORDER BY priority DESC, created ASC').map(r => ({ ...r, tags: r.tags ? JSON.parse(r.tags) : [] }));
+const loadMerchants = () => new Map(S.all('SELECT * FROM merchants').map(m => [m.key, { ...m, tags: m.tags ? JSON.parse(m.tags) : [] }]));
+const isIncome = (t, s) => t.amount > 0 && !!s.income?.match && String(t.raw).toLowerCase().includes(String(s.income.match).toLowerCase()) && t.amount >= (s.income.minAmount || 0);
+function applyClassification(t, rules, merchants, s) {
+    if (isIncome(t, s)) { S.run('UPDATE tx SET kind = \'income\', category = \'income\', cat_by = \'income-rule\', confidence = 1 WHERE id = ?', t.id); return; }
+    const c = C.classify(t, rules, merchants);
+    let kind = c.kind || (t.amount < 0 ? 'spend' : 'money_in');
+    let category = c.category;
+    if (category === 'income' && !isIncome(t, s)) { category = 'money-in'; }   // only the pay cheque is income
+    if (category === 'transfer') kind = 'transfer'; else if (category === 'saving') kind = t.amount < 0 ? 'saving' : 'money_in'; else if (category === 'investing') kind = t.amount < 0 ? 'saving' : 'money_in';
+    if (t.amount > 0 && !category) category = 'money-in';
+    S.run('UPDATE tx SET category = ?, cat_by = ?, confidence = ?, kind = ? WHERE id = ?', category, category ? c.by || 'built-in' : null, c.confidence || 0, kind, t.id);
+    for (const tag of c.tags || []) S.run('INSERT OR IGNORE INTO tx_tags (tx, tag) VALUES (?, ?)', t.id, tag);
+}
+// Re-run the categoriser over lines that were not set by hand (after a rule or the income rule changes).
+export function recategorise({ onlyUnset = false } = {}) {
+    const s = settings(); const rules = loadRules(); const merchants = loadMerchants();
+    const rows = S.all(`SELECT * FROM tx WHERE kind != 'transfer' AND matched_to IS NULL AND (cat_by IS NULL OR cat_by NOT IN ('person')) ${onlyUnset ? 'AND category IS NULL' : ''}`);
+    S.tx(() => { for (const t of rows) applyClassification(t, rules, merchants, s); });
+    return { checked: rows.length, toCheck: toCheckCount() };
+}
+function reapplyIncome() { try { if (S.isOpen()) recategorise(); } catch { /* not open */ } }
+export const toCheckCount = () => S.get(`SELECT COUNT(*) n FROM tx WHERE category IS NULL AND kind = 'spend'`).n;
+// The lines nobody has placed, grouped by merchant (one answer places all of them).
+export function toCheck(limit = 50) {
+    return S.all(`SELECT merchant, COUNT(*) n, SUM(amount_home) total, MAX(booked) last, MIN(raw) example FROM tx WHERE category IS NULL AND kind = 'spend' GROUP BY merchant ORDER BY n DESC, last DESC LIMIT ?`, Math.min(200, limit))
+        .map(r => ({ merchant: r.merchant, name: C.merchantName(r.merchant), count: r.n, total: r.total, last: r.last, example: r.example }));
+}
+// Set a line's category (by: 'person' wins over everything). always: remember it for the merchant.
+export function setCategory(tid, b = {}, by = 'phone') {
+    const t = S.get('SELECT * FROM tx WHERE id = ?', String(tid || '')); if (!t) throw httpError(404, 'No such transaction.');
+    const cat = String(b.category || ''); if (!C.CAT_IDS.has(cat)) throw httpError(400, 'Unknown category.');
+    const kind = cat === 'transfer' ? 'transfer' : (cat === 'income' && t.amount > 0) ? 'income' : t.amount > 0 ? 'money_in' : (cat === 'saving' || cat === 'investing') ? 'saving' : 'spend';
+    S.run('UPDATE tx SET category = ?, cat_by = \'person\', confidence = 1, kind = ? WHERE id = ?', cat, kind, t.id);
+    if (b.always) learnMerchant(t.merchant, cat, by);
+    return txView(S.get('SELECT * FROM tx WHERE id = ?', t.id));
+}
+// Place every line from a merchant (and remember it). by 'agent' marks it as the agent's.
+export function learnMerchant(key, category, by = 'phone') {
+    if (!key) throw httpError(400, 'No merchant.'); if (!C.CAT_IDS.has(category)) throw httpError(400, 'Unknown category.');
+    S.run('INSERT INTO merchants (key, name, category, by, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET category = excluded.category, by = excluded.by, updated = excluded.updated', key, C.merchantName(key), category, by === 'agent' ? 'agent' : 'person', Date.now());
+    const n = S.run(`UPDATE tx SET category = ?, cat_by = 'merchant', confidence = 0.95, kind = CASE WHEN amount > 0 THEN 'money_in' WHEN ? IN ('saving','investing') THEN 'saving' WHEN ? = 'transfer' THEN 'transfer' ELSE 'spend' END WHERE merchant = ? AND (cat_by IS NULL OR cat_by NOT IN ('person','rule','income-rule')) AND kind != 'income'`, category, category, category, key).changes;
+    log({ kind: 'categorise', by, what: `${C.merchantName(key)} → ${category} (${n} lines)` });
+    return { merchant: key, category, updated: n, toCheck: toCheckCount() };
+}
+export function rules() { return loadRules(); }
+export function addRule(b = {}, by = 'phone') {
+    const match = clip(b.match, 120); if (match.length < 2) throw httpError(400, 'A rule needs some text to match.');
+    if (b.category && !C.CAT_IDS.has(b.category)) throw httpError(400, 'Unknown category.');
+    const tags = normTags(b.tags); if (!b.category && !tags.length) throw httpError(400, 'A rule sets a category, tags, or both.');
+    const r = { id: id('r'), match, field: b.field === 'merchant' ? 'merchant' : 'raw', category: b.category || null, tags: JSON.stringify(tags), priority: Math.round(Number(b.priority) || 0), origin: by === 'agent' ? 'agent' : 'user' };
+    S.run('INSERT INTO rules (id, match, field, category, tags, priority, origin, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', r.id, r.match, r.field, r.category, r.tags, r.priority, r.origin, Date.now());
+    const res = recategorise();
+    log({ kind: 'rule', by, what: `Rule "${match}" → ${b.category || ''} ${tags.map(t => '#' + t).join(' ')}` });
+    return { rule: { ...r, tags }, ...res };
+}
+export function removeRule(rid, by = 'phone') { const n = S.run('DELETE FROM rules WHERE id = ?', String(rid || '')).changes; if (!n) throw httpError(404, 'No such rule.'); recategorise(); log({ kind: 'rule', by, what: 'Removed a rule' }); return { ok: true }; }
+
+// ---------- tags ----------
+const normTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map(x => String(x).toLowerCase().replace(/['’]/g, '').replace(/^#/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)).filter(Boolean))].slice(0, 20);
+export function setTags(tid, tags, by = 'phone') {
+    const t = S.get('SELECT id FROM tx WHERE id = ?', String(tid || '')); if (!t) throw httpError(404, 'No such transaction.');
+    const list = normTags(tags);
+    S.tx(() => { S.run('DELETE FROM tx_tags WHERE tx = ?', t.id); for (const g of list) S.run('INSERT INTO tx_tags (tx, tag) VALUES (?, ?)', t.id, g); });
+    return { id: t.id, tags: list };
+}
+export function allTags() { return S.all('SELECT tag, COUNT(*) n FROM tx_tags GROUP BY tag ORDER BY n DESC LIMIT 200').map(r => ({ tag: r.tag, count: r.n })); }
+
+// ---------- transfers between own accounts ----------
+// A spend in one account and an equal credit in another within 3 days, both unpaired: a transfer (neither counts).
+export function pairTransfers(ids = null) {
+    const cand = ids ? ids : S.all(`SELECT id FROM tx WHERE matched_to IS NULL AND kind IN ('spend','money_in','saving') ORDER BY booked DESC LIMIT 5000`).map(r => r.id);
+    let n = 0;
+    for (const tid of cand) {
+        const t = S.get('SELECT * FROM tx WHERE id = ? AND matched_to IS NULL', tid); if (!t || t.kind === 'income') continue;
+        const hint = /\b(transfer|tfr|to savings|from savings|internal|own account|pot|space|move|top ?up|flex|curve)\b/i;
+        const o = S.get(`SELECT * FROM tx WHERE account != ? AND amount = ? AND currency = ? AND matched_to IS NULL AND kind != 'income' AND ABS(julianday(booked) - julianday(?)) <= 3 ORDER BY ABS(julianday(booked) - julianday(?)) LIMIT 1`, t.account, -t.amount, t.currency, t.booked, t.booked);
+        if (!o) continue;
+        if (!(o.booked === t.booked || hint.test(t.raw) || hint.test(o.raw))) continue;
+        // Money moving into a savings or investment account is saving (it counts towards the objective; taking it
+        // back out counts against it). That is recorded on the everyday account's side; the other side is a transfer.
+        const kindOf = aid => S.get('SELECT kind FROM accounts WHERE id = ?', aid)?.kind;
+        const store = k => k === 'savings' || k === 'investment';
+        const [kt, ko] = [store(kindOf(t.account)), store(kindOf(o.account))];
+        const mark = (x, other, saving) => S.run(`UPDATE tx SET kind = ?, category = ?, cat_by = 'pair', matched_to = ? WHERE id = ?`, saving ? 'saving' : 'transfer', saving ? 'saving' : 'transfer', other, x);
+        S.tx(() => { mark(t.id, o.id, !kt && ko); mark(o.id, t.id, kt && !ko); }); n++;
+    }
+    return n;
+}
+
+// What confirmed plans set aside in a pay period: budgets still to spend (their window overlaps what is left of the
+// period) and savings goals' monthly amounts not saved yet this period.
+function plansAside(per, day) {
+    const list = []; let budgets = 0, goals = 0;
+    for (const p of Plans.list({ status: 'active' })) {
+        if (p.kind === 'budget' && (p.end || p.start) >= day && p.start <= per.end && p.left > 0) { budgets += p.left; list.push({ id: p.id, name: p.name, kind: p.kind, amount: p.left }); }
+        if (p.kind === 'goal' && p.monthly && p.left > 0) {
+            const savedNow = -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx WHERE kind = 'saving' AND booked >= ? AND booked <= ? AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)`, per.start, per.end, p.tag)?.v || 0);
+            const owe = Math.max(0, Math.min(p.monthly, p.left) - savedNow); if (owe) { goals += owe; list.push({ id: p.id, name: p.name, kind: p.kind, amount: owe }); }
+        }
+    }
+    return { budgets, goals, list };
+}
+// ---------- reading ----------
+const tagMap = ids => { const m = new Map(); if (!ids.length) return m; for (let i = 0; i < ids.length; i += 400) { const chunk = ids.slice(i, i + 400); for (const r of S.all(`SELECT tx, tag FROM tx_tags WHERE tx IN (${chunk.map(() => '?').join(',')})`, ...chunk)) { if (!m.has(r.tx)) m.set(r.tx, []); m.get(r.tx).push(r.tag); } } return m; };
+const txView = (t, tags = null) => ({ id: t.id, account: t.account, date: t.booked, time: t.time, amount: t.amount, currency: t.currency, amountHome: t.amount_home, raw: t.raw, merchant: t.merchant, name: C.merchantName(t.merchant), category: t.category, by: t.cat_by, confidence: t.confidence, kind: t.kind, pending: !!t.pending, matchedTo: t.matched_to, viaWrapper: C.viaWrapper(t.raw), note: t.note, receipt: (() => { const r = S.get('SELECT merchant, day, total, items FROM receipts WHERE tx = ?', t.id); return r ? { merchant: C.merchantName(r.merchant), date: r.day, total: r.total, items: JSON.parse(r.items || '[]') } : null; })(), tags: tags ?? (S.all('SELECT tag FROM tx_tags WHERE tx = ?', t.id).map(r => r.tag)) });
+// q: words; category; tag; account; kind; from/to dates; toCheck; page (50 a page, newest first).
+export function transactions(o = {}) {
+    const where = []; const args = [];
+    if (o.q) { for (const w of String(o.q).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6)) { where.push('(LOWER(raw) LIKE ? OR merchant LIKE ?)'); args.push(`%${w}%`, `%${w}%`); } }
+    if (o.category) { where.push('category = ?'); args.push(String(o.category)); }
+    if (o.account) { where.push('account = ?'); args.push(String(o.account)); }
+    if (o.source) { where.push('account IN (SELECT id FROM accounts WHERE source = ?)'); args.push(String(o.source)); }
+    if (o.kind) { where.push('kind = ?'); args.push(String(o.kind)); }
+    if (o.from) { where.push('booked >= ?'); args.push(String(o.from)); }
+    if (o.to) { where.push('booked <= ?'); args.push(String(o.to)); }
+    if (o.tag) { where.push('id IN (SELECT tx FROM tx_tags WHERE tag = ?)'); args.push(normTags([o.tag])[0] || ''); }
+    if (o.toCheck) where.push('category IS NULL AND kind = \'spend\'');
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const page = Math.max(0, Math.round(Number(o.page) || 0)); const size = 50;
+    const total = S.get(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN kind IN ('spend') THEN amount_home ELSE 0 END), 0) spent FROM tx ${w}`, ...args);
+    const rows = S.all(`SELECT * FROM tx ${w} ORDER BY booked DESC, COALESCE(time, '') DESC, created DESC LIMIT ? OFFSET ?`, ...args, size, page * size);
+    const tags = tagMap(rows.map(r => r.id));
+    return { items: rows.map(r => txView(r, tags.get(r.id) || [])), total: total.n, spent: total.spent, page, pages: Math.ceil(total.n / size) };
+}
+export function transaction(tid) { const t = S.get('SELECT * FROM tx WHERE id = ?', String(tid || '')); if (!t) throw httpError(404, 'No such transaction.'); return txView(t); }
+export function setNote(tid, note) { const n = S.run('UPDATE tx SET note = ? WHERE id = ?', clip(note, 500) || null, String(tid || '')).changes; if (!n) throw httpError(404, 'No such transaction.'); return transaction(tid); }
+
+// Credits that look like a pay cheque (a payer seen in most months with a similar amount), for the setup step.
+export function incomeCandidates() {
+    const rows = S.all(`SELECT merchant, COUNT(DISTINCT substr(booked, 1, 7)) months, COUNT(*) n, AVG(amount_home) avg, MAX(booked) last, MIN(raw) example FROM tx WHERE amount > 0 AND kind != 'transfer' GROUP BY merchant HAVING months >= 2 ORDER BY months DESC, avg DESC LIMIT 8`);
+    return rows.map(r => ({ match: r.merchant, name: C.merchantName(r.merchant), months: r.months, count: r.n, average: Math.round(r.avg), last: r.last, example: r.example }));
+}
+
+// The home screen: the pay period, what has come in (pay only) and gone out, the saving objective, left to spend,
+// the day-by-day spending line, and accounts.
+export function overview(day = today()) {
+    const s = settings(); const per = Pay.period(s.payday, day);
+    const sum = (sql, ...a) => S.get(sql, ...a)?.v || 0;
+    const spent = -sum(`SELECT SUM(amount_home) v FROM tx WHERE kind = 'spend' AND booked >= ? AND booked <= ?`, per.start, day);
+    const refunds = sum(`SELECT SUM(amount_home) v FROM tx WHERE kind = 'spend' AND amount > 0 AND booked >= ? AND booked <= ?`, per.start, day);
+    const income = sum(`SELECT SUM(amount_home) v FROM tx WHERE kind = 'income' AND booked >= ? AND booked <= ?`, per.start, per.end);
+    const moneyIn = sum(`SELECT SUM(amount_home) v FROM tx WHERE kind = 'money_in' AND booked >= ? AND booked <= ?`, per.start, day);
+    const saved = -sum(`SELECT SUM(amount_home) v FROM tx WHERE kind = 'saving' AND booked >= ? AND booked <= ?`, per.start, day);
+    // Income for the period: this period's pay, or the last pay seen (before it lands on payday).
+    const lastPay = S.get(`SELECT amount_home v, booked FROM tx WHERE kind = 'income' ORDER BY booked DESC LIMIT 1`);
+    const expectedIncome = income || lastPay?.v || 0;
+    const objective = s.savingObjective || 0; const saveLeft = Math.max(0, objective - saved);
+    // Bills still to come before payday (predicted, not yet paid) are set aside too.
+    let billsLeft = []; try { billsLeft = Bills.due(new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10), per.end).filter(b => !b.paid); } catch { /* none yet */ }
+    const billsDue = billsLeft.reduce((a, b) => a + b.amount, 0);
+    // Plans you confirmed are set aside too: what is left of budgets in this pay period, and this period's share of
+    // savings goals beyond the saving objective (saving for a goal counts towards the objective).
+    const aside = plansAside(per, day); const goalsLeft = Math.max(0, aside.goals - saveLeft);
+    const left = expectedIncome ? expectedIncome - spent - saved - saveLeft - billsDue - aside.budgets - goalsLeft : null;
+    const days = S.all(`SELECT booked d, -SUM(amount_home) v FROM tx WHERE kind = 'spend' AND booked >= ? AND booked <= ? GROUP BY booked ORDER BY booked`, per.start, day);
+    let run = 0; const line = days.map(r => ({ date: r.d, total: (run += r.v) }));
+    const cats = S.all(`SELECT category, -SUM(amount_home) v, COUNT(*) n FROM tx WHERE kind = 'spend' AND booked >= ? AND booked <= ? GROUP BY category ORDER BY v DESC`, per.start, day).map(r => ({ category: r.category, spent: r.v, count: r.n }));
+    const latest = S.get('SELECT MAX(booked) d FROM tx')?.d || null;
+    let lim = null; try { const r = Plan.limitStates(s.payday, day, { saved, objective }); lim = { forecast: r.forecast.forecast, history: r.forecast.history, warn: r.limits.filter(l => l.state !== 'ok').map(l => ({ id: l.id, scope: l.scope, target: l.target, state: l.state, spent: l.spent, amount: l.amount, forecast: l.forecast })) }; } catch { /* no limits yet */ }
+    let short = []; try { short = shortfalls(day); } catch { /* none */ }
+    let tonight = null; try { const n = Patterns.nights(); tonight = n.tonight ? { ...n.tonight, usual: n.avgNight } : null; } catch { /* none */ }
+    const accs = accounts().filter(a => !a.closed && a.source !== 'tap');
+    const net = accs.reduce((a, x) => a + (x.balanceHome ?? (x.currency === s.homeCurrency ? x.balance || 0 : 0)), 0);
+    const foreign = accs.some(x => x.currency !== s.homeCurrency && x.balance);
+    let invested = 0; try { invested = S.get('SELECT COALESCE(SUM(value), 0) v FROM holdings')?.v || 0; } catch { /* none */ }
+    return { net, netForeign: foreign, invested, netWorth: net + invested, plansAside: aside.list, budgetsAside: aside.budgets, goalsAside: goalsLeft, tonight, billsDue, billsLeft: billsLeft.slice(0, 6), forecast: lim?.forecast ?? null, forecastHistory: lim?.history ?? 0, limitWarnings: lim?.warn || [], shortfalls: short, period: per, income: expectedIncome, incomeLanded: !!income, lastPay: lastPay ? { amount: lastPay.v, date: lastPay.booked } : null, moneyIn, spent, refunds, saved, objective, saveLeft, left, perDay: left !== null && per.daysLeft ? Math.floor(left / per.daysLeft) : null, line, categories: cats, accounts: accounts().filter(a => !a.closed), toCheck: toCheckCount(), latest, homeCurrency: s.homeCurrency, incomeSet: !!s.income?.match };
+}
+
+
+// ---------- live sources (Starling) ----------
+// Their settings and the token live in .platopypus/sources.json (mode 0600, the service's own): the token encrypted
+// with the box's Vault key. Never in a shell's environment, never sent to the page (only "set" / "not set").
+const SRC = () => F('.platopypus', 'sources.json');
+const loadSrc = () => readJson(SRC(), {}) || {};
+const saveSrc = v => writeJson(SRC(), v, 0o600);
+let notifier = null;
+export function setNotifier(fn) { notifier = fn; }
+const HELD = () => F('.platopypus', 'held.json');
+const hhmm = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(/^24/, '00');
+export function inQuiet(now = hhmm()) { const q = settings().alerts?.quiet; if (!q?.from || !q?.to || q.from === q.to) return false; return q.from < q.to ? now >= q.from && now < q.to : now >= q.from || now < q.to; }
+const notify = (text, key, opts = {}) => {
+    try {
+        if (!opts.urgent && inQuiet()) { const h = readJson(HELD(), []) || []; if (!h.some(x => x.key === key && key)) { h.push({ text: String(text).replace(/^Finance: /, ''), key, at: Date.now() }); writeJson(HELD(), h.slice(-30)); } return; }
+        notifier?.(text, { key, ...opts });
+    } catch { /* alerts are best effort */ }
+};
+// When the quiet hours end: one message with what was held.
+export function flushHeld() {
+    if (inQuiet()) return 0; const h = readJson(HELD(), []) || []; if (!h.length) return 0;
+    writeJson(HELD(), []);
+    try { notifier?.(h.length === 1 ? `Finance (overnight): ${h[0].text}` : `Finance, while it was quiet:\n${h.map(x => `• ${x.text}`).join('\n')}`, { key: `held:${h[0].at}`, quietMs: 1 }); } catch { /* best effort */ }
+    return h.length;
+}
+const sentOnce = key => { if (S.get('SELECT 1 FROM sent WHERE key = ?', key)) return false; S.run('INSERT INTO sent (key, at) VALUES (?, ?)', key, Date.now()); return true; };
+
+export function sourcesView() {
+    const s = loadSrc(); const st = s.starling || null;
+    const sh = s.sheet || null;
+    const sheet = sh ? { connected: true, email: sh.email, id: sh.id, tabs: sh.tabs || {}, available: sh.available || [], lastSync: sh.lastSync, error: sh.error } : { connected: false };
+    return { monzo: monzoView(), sheet, starling: st ? { connected: !!st.token, webhook: !!st.publicKey, accounts: Object.values(st.accounts || {}).map(a => a.account), spaces: Object.keys(st.spaces || {}).length, backfill: st.backfill || {}, lastSync: st.lastSync || null, lastHook: st.lastHook || null, error: st.error || null, usedToday: Starling.usedToday(), years: st.years || 2 } : { connected: false } };
+}
+// Upsert one source row into an account (by the source's own key): new lines are categorised, a pending line that
+// settles is updated in place, and a line the bank withdrew (declined, reversed) is removed.
+function upsertRow(accountId, row, { s = settings(), rules = null, merchants = null } = {}) {
+    if (row.skip) { const old = S.get('SELECT id FROM tx WHERE account = ? AND source_key = ?', accountId, row.key); if (old) { S.run('DELETE FROM tx_tags WHERE tx = ?', old.id); S.run('UPDATE tx SET matched_to = NULL WHERE matched_to = ?', old.id); S.run('DELETE FROM tx WHERE id = ?', old.id); } return { removed: !!old }; }
+    const a = S.get('SELECT * FROM accounts WHERE id = ?', accountId);
+    const currency = row.currency && CCY.test(row.currency) ? row.currency : a.currency;
+    const home = currency === s.homeCurrency ? row.amount : (FX.cached(currency, s.homeCurrency, row.date) !== null ? Math.round(row.amount * FX.cached(currency, s.homeCurrency, row.date)) : null);
+    const old = S.get('SELECT * FROM tx WHERE account = ? AND source_key = ?', accountId, row.key);
+    if (old) {
+        if (old.amount !== row.amount || old.pending !== (row.pending || 0) || old.booked !== row.date) S.run('UPDATE tx SET amount = ?, amount_home = ?, fx = ?, pending = ?, booked = ?, time = ? WHERE id = ?', row.amount, home ?? row.amount, home === null ? null : (currency === s.homeCurrency ? 1 : FX.cached(currency, s.homeCurrency, row.date)), row.pending || 0, row.date, row.time, old.id);
+        return { updated: true, id: old.id };
+    }
+    const t = { id: id('t'), account: accountId, key: row.key, booked: row.date, time: row.time, amount: row.amount, currency, raw: row.raw, merchant: C.merchantKey(row.raw) };
+    S.run(`INSERT INTO tx (id, account, source_key, booked, time, amount, currency, amount_home, fx, raw, merchant, kind, pending, country, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        t.id, t.account, t.key, t.booked, t.time, t.amount, t.currency, home ?? t.amount, home === null ? null : (currency === s.homeCurrency ? 1 : FX.cached(currency, s.homeCurrency, row.date)), t.raw, t.merchant, t.amount < 0 ? 'spend' : 'money_in', row.pending || 0, row.country || null, Date.now());
+    applyClassification(t, rules || loadRules(), merchants || loadMerchants(), s);
+    const now = S.get('SELECT category, cat_by FROM tx WHERE id = ?', t.id);
+    if (!now.category && row.hint && C.CAT_IDS.has(row.hint)) S.run('UPDATE tx SET category = ?, cat_by = \'bank\', confidence = 0.7 WHERE id = ?', row.hint, t.id);
+    // A move to or from a Space: a savings goal is saving, a spending Space a transfer.
+    if (row.space) {
+        const src0 = loadSrc(); const sp = (src0.starling?.spaces || {})[row.space.uid];
+        const saving = sp ? sp.kind === 'savings' : src0.monzo?.pots?.[row.space.uid] ? true : /sav|goal|pot|rainy|holiday|emergency/i.test(row.space.name || '');
+        S.run(`UPDATE tx SET kind = ?, category = ?, cat_by = 'bank' WHERE id = ?`, saving ? 'saving' : 'transfer', saving ? 'saving' : 'transfer', t.id);
+    }
+    return { added: true, id: t.id };
+}
+
+export async function connectStarling(b = {}, by = 'phone') {
+    const token = String(b.token || '').trim(); if (token.length < 20) throw httpError(400, 'Paste the personal access token from Starling\'s Developer Portal (Personal Access).');
+    const s = settings(); const src = loadSrc(); const st = src.starling || {};
+    const accts = Starling.accountsOf(await Starling.call(token, '/api/v2/accounts', { budget: false }));
+    if (!accts.length) throw httpError(400, 'Starling returned no accounts for that token.');
+    st.token = vault.encrypt(token); st.accounts = st.accounts || {}; st.spaces = st.spaces || {}; st.years = Math.min(5, Math.max(1, Math.round(Number(b.years) || st.years || 2)));
+    for (const a of accts) {
+        let mine = st.accounts[a.uid]?.account && S.get('SELECT id FROM accounts WHERE id = ?', st.accounts[a.uid].account) ? st.accounts[a.uid].account : null;
+        if (!mine) { const n = addAccount({ name: accts.length > 1 ? `Starling ${a.currency}` : 'Starling', kind: 'current', currency: a.currency, source: 'import' }, by); mine = n.id; S.run('UPDATE accounts SET source = \'starling\', ext = ? WHERE id = ?', a.uid, mine); }
+        st.accounts[a.uid] = { account: mine, category: a.category, currency: a.currency, created: a.created };
+    }
+    if (b.publicKey) st.publicKey = Starling.publicKey(b.publicKey);
+    st.error = null; src.starling = st; saveSrc(src);
+    log({ kind: 'source', by, what: `Starling connected (${accts.length} account${accts.length === 1 ? '' : 's'})` });
+    record('finance', 'source-connected', { by, detail: 'starling' });
+    if (s.homeCurrency) refreshStarling({ backfill: true }).catch(() => {});
+    return sourcesView();
+}
+export function setStarlingWebhookKey(b = {}, by = 'phone') {
+    const src = loadSrc(); if (!src.starling?.token) throw httpError(409, 'Connect Starling first.');
+    src.starling.publicKey = b.publicKey ? Starling.publicKey(b.publicKey) : null; saveSrc(src);
+    log({ kind: 'source', by, what: b.publicKey ? 'Starling webhook key saved' : 'Starling webhook key removed' });
+    return sourcesView();
+}
+export function disconnectStarling(by = 'phone') {
+    const src = loadSrc(); delete src.starling; saveSrc(src);
+    S.run('UPDATE accounts SET source = \'import\' WHERE source = \'starling\'');
+    log({ kind: 'source', by, what: 'Starling disconnected (its lines stay)' }); record('finance', 'source-disconnected', { by, detail: 'starling' });
+    return sourcesView();
+}
+const isoDay = d => new Date(d).toISOString();
+let syncing = null;
+// Balances and Spaces, then new and changed lines since the last sync; with backfill, older years a window at a time.
+export function refreshStarling(o = {}) { if (!syncing) syncing = doRefresh(o).finally(() => { syncing = null; }); return syncing; }
+async function doRefresh({ backfill = false } = {}) {
+    const src = loadSrc(); const st = src.starling; if (!st?.token) return { skipped: true };
+    const token = vault.decrypt(st.token); const s = settings(); const rules = loadRules(); const merchants = loadMerchants();
+    let added = 0, updated = 0; const newIds = []; const save = () => { const cur = loadSrc(); cur.starling = { ...cur.starling, backfill: st.backfill, lastSync: st.lastSync, error: st.error, spaces: st.spaces }; saveSrc(cur); };
+    try {
+        for (const [uid, a] of Object.entries(st.accounts || {})) {
+            const bal = Starling.balanceOf(await Starling.call(token, `/api/v2/accounts/${uid}/balance`));
+            if (bal !== null) S.run('UPDATE accounts SET balance = ?, balance_at = ?, last_sync = ? WHERE id = ?', bal, today(), Date.now(), a.account);
+            try {
+                for (const sp of Starling.spacesOf(await Starling.call(token, `/api/v2/account/${uid}/spaces`))) {
+                    if (sp.state && sp.state !== 'ACTIVE') continue;
+                    let mine = st.spaces[sp.uid]?.account && S.get('SELECT id FROM accounts WHERE id = ?', st.spaces[sp.uid].account) ? st.spaces[sp.uid].account : null;
+                    if (!mine) { const n = addAccount({ name: `Space · ${sp.name}`.slice(0, 60), kind: sp.kind, currency: sp.currency || a.currency, source: 'manual' }, 'box'); mine = n.id; S.run('UPDATE accounts SET source = \'starling\', ext = ? WHERE id = ?', sp.uid, mine); }
+                    st.spaces[sp.uid] = { account: mine, kind: sp.kind, name: sp.name };
+                    if (sp.balance !== null) S.run('UPDATE accounts SET balance = ?, balance_at = ?, last_sync = ? WHERE id = ?', sp.balance, today(), Date.now(), mine);
+                }
+            } catch (e) { if (e.status === 401) throw e; /* no space:read scope: balances of Spaces just stay empty */ }
+            // New and changed since the last sync (a day's overlap), or the last 30 days the first time.
+            const since = st.lastSync ? st.lastSync - 864e5 : Date.now() - 30 * 864e5;
+            const feed = await Starling.call(token, `/api/v2/feed/account/${uid}/category/${a.category}/transactions-between?minTransactionTimestamp=${encodeURIComponent(isoDay(since))}&maxTransactionTimestamp=${encodeURIComponent(isoDay(Date.now() + 60_000))}`);
+            S.tx(() => { for (const f of feed.feedItems || []) { const row = Starling.rowOf(f); if (!row) continue; const r = upsertRow(a.account, row, { s, rules, merchants }); if (r.added) { added++; newIds.push(r.id); } if (r.updated) updated++; } });
+            if (backfill || st.backfill?.[uid]?.done === false || !st.backfill?.[uid]) {
+                st.backfill = st.backfill || {}; const bf = st.backfill[uid] || { done: false, until: Date.now() - 30 * 864e5 };
+                const floor = Math.max(Date.parse(a.created || 0) || 0, Date.now() - (st.years || 2) * 365 * 864e5);
+                while (!bf.done) {
+                    if (memoryTight()) { st.error = 'History loading paused: the box is short of memory. It carries on by itself later.'; save(); break; }
+                    const from = Math.max(floor, bf.until - 364 * 864e5);
+                    const win = await Starling.call(token, `/api/v2/feed/account/${uid}/category/${a.category}/transactions-between?minTransactionTimestamp=${encodeURIComponent(isoDay(from))}&maxTransactionTimestamp=${encodeURIComponent(isoDay(bf.until))}`);
+                    S.tx(() => { for (const f of win.feedItems || []) { const row = Starling.rowOf(f); if (!row) continue; const r = upsertRow(a.account, row, { s, rules, merchants }); if (r.added) added++; } });
+                    bf.until = from; bf.done = from <= floor; st.backfill[uid] = bf; save();
+                }
+            }
+        }
+        st.lastSync = Date.now(); st.error = null;
+    } catch (e) { st.error = e.message; if (e.status === 401) notify('Finance: Starling refused the token. Reconnect it in Finance → Accounts.', 'starling-401'); }
+    save();
+    if (added) await afterNewLines(newIds);
+    if (added || updated) log({ kind: 'sync', by: 'box', what: `Starling: ${added} new, ${updated} updated` });
+    return { added, updated, error: st.error };
+}
+// The box has hit out-of-memory before: long loads stop while free memory is under 300 MB (or 10%) and carry on later.
+export function memoryTight() { let avail = os.freemem(); try { const m = require0('/proc/meminfo'); const a = m.match(/MemAvailable:\s+(\d+) kB/); if (a) avail = Number(a[1]) * 1024; } catch { /* not Linux */ } return avail < Math.max(300 * 1024 * 1024, os.totalmem() * 0.1); }
+const require0 = f => fs.readFileSync(f, 'utf8');
+// After lines arrive in bulk: convert currencies, pair transfers, refresh bills.
+async function afterNewLines(newIds = []) {
+    const s = settings();
+    try { await FX.convertPending(s.homeCurrency); } catch { /* rates later */ }
+    pairTransfers();
+    const before = new Map(S.all('SELECT merchant, amount_min, amount_max, name FROM bills WHERE hidden = 0').map(b => [b.merchant, b]));
+    try { Bills.refresh(k => C.merchantName(k)); } catch { /* not enough history */ }
+    try { if (newIds.length) Plans.linkNew(newIds); Plans.matchInstalments(); Plans.closeFinished(); } catch { /* plans are best effort */ }
+    try { priceRises(before); if (newIds.length) unusual(newIds); } catch { /* alerts are best effort */ }
+    try { if (newIds.length) mergeTaps(newIds); } catch { /* best effort */ }
+    try { matchReceipts(); makeCheckins(); } catch { /* best effort */ }
+    try { changedHook?.(); } catch { /* best effort */ }
+}
+// Run the after-arrival work by hand (the hourly tick does this too).
+export const recheck = (ids = []) => afterNewLines(ids);
+// A repeat payment that went up (a subscription that was the same every time and is now more). Once per new amount.
+function priceRises(before) {
+    if (!(settings().alerts?.priceRises ?? true)) return;
+    for (const b of S.all('SELECT * FROM bills WHERE hidden = 0')) {
+        const old = before.get(b.merchant); if (!old || old.amount_max - old.amount_min > 1) continue;
+        const last = S.get(`SELECT -amount_home v FROM tx WHERE merchant = ? AND amount < 0 ORDER BY booked DESC LIMIT 1`, b.merchant)?.v;
+        if (last && last > old.amount_max + Math.max(1, old.amount_max * 0.01) && sentOnce(`rise:${b.merchant}:${last}`)) notify(`Finance: ${b.name} went up from £${(old.amount_max / 100).toFixed(2)} to £${(last / 100).toFixed(2)}.`, `rise:${b.merchant}`);
+    }
+}
+// Unusual spending: a fair amount at a place never paid before, or far more than usual at a regular place. Only for
+// lines from the last three days (a history backfill never alerts).
+function unusual(ids) {
+    const al = settings().alerts || {}; if (!(al.unusual ?? true)) return;
+    const newOver = al.unusualOver ?? 5000; const recent = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+    for (const tid of ids) {
+        const t = S.get('SELECT * FROM tx WHERE id = ?', tid); if (!t || t.kind !== 'spend' || t.amount >= 0 || t.booked < recent) continue;
+        const prior = S.all(`SELECT -amount_home v FROM tx WHERE merchant = ? AND amount < 0 AND id != ? AND booked >= ?`, t.merchant, t.id, new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)).map(r => r.v).sort((a, b) => a - b);
+        const v = -t.amount_home; const name = C.merchantName(t.merchant);
+        if (!prior.length && v >= newOver && sentOnce(`unusual:${t.id}`)) notify(`Finance: £${(v / 100).toFixed(2)} at ${name}, somewhere you haven't paid before.`, `unusual:${t.id}`, { quietMs: 1 });
+        else if (prior.length >= 3) { const med = prior[Math.floor(prior.length / 2)]; if (v >= 2000 && v >= med * 3 && sentOnce(`unusual:${t.id}`)) notify(`Finance: £${(v / 100).toFixed(2)} at ${name}, about ${Math.round(v / med)}× what you usually spend there.`, `unusual:${t.id}`, { quietMs: 1 }); }
+    }
+}
+// A Starling V2 webhook (feed item). raw: the body exactly as received. Answers quickly; work after verifying.
+const seenRecently = new Map();
+export async function starlingHook(raw, signature) {
+    if (!ready()) throw httpError(404, 'Not found.');
+    await openDb();
+    const st = loadSrc().starling;
+    if (!st?.publicKey) throw httpError(404, 'Not found.');
+    if (!Starling.verify(st.publicKey, raw, signature)) { record('finance', 'webhook-refused', { by: 'starling', detail: 'bad signature' }); throw httpError(401, 'Bad signature.'); }
+    let j; try { j = JSON.parse(raw.toString('utf8')); } catch { throw httpError(400, 'Bad JSON.'); }
+    const uid = String(j.webhookEventUid || ''); const at = Date.parse(j.eventTimestamp || '');
+    if (!uid || !(at > Date.now() - 3 * 864e5 && at < Date.now() + 5 * 60_000)) throw httpError(400, 'Stale or incomplete event.');
+    if (seenRecently.has(uid) || S.get('SELECT 1 FROM hook_events WHERE uid = ?', uid)) return { duplicate: true };
+    seenRecently.set(uid, Date.now()); if (seenRecently.size > 500) seenRecently.delete(seenRecently.keys().next().value);
+    S.run('INSERT INTO hook_events (uid, at) VALUES (?, ?)', uid, Date.now()); S.run('DELETE FROM hook_events WHERE at < ?', Date.now() - 7 * 864e5);
+    const f = j.content || {}; const acc = (st.accounts || {})[f.accountUid];
+    if (!acc) return { ignored: 'unknown account' };
+    if (f.categoryUid && f.categoryUid !== acc.category) return { ignored: 'a Space\'s own line' };   // the main feed has the matching move
+    const row = Starling.rowOf(f); if (!row) return { ignored: true };
+    const r = S.tx(() => upsertRow(acc.account, row));
+    const cur = loadSrc(); if (cur.starling) { cur.starling.lastHook = Date.now(); saveSrc(cur); }
+    if (r.added) {
+        setImmediate(() => { afterNewLines([r.id]).then(() => liveChecks(r.id)).catch(() => {}); });
+    }
+    return { ok: true, ...r };
+}
+// After a live payment: an alert if asked for, and any limit it pushed past a line.
+export function liveChecks(txId) {
+    const s = settings(); const t = S.get('SELECT * FROM tx WHERE id = ?', txId); if (!t) return;
+    const al = s.alerts || {};
+    if (t.kind === 'spend' && t.amount < 0 && al.payments && -t.amount_home >= (al.paymentsOver || 0)) notify(`£${(-t.amount_home / 100).toFixed(2)} at ${C.merchantName(t.merchant)}`, `pay:${t.id}`, { quietMs: 1 });
+    try { pace(t); } catch { /* best effort */ }
+    checkLimits();
+}
+// Limit warnings: once per limit, state and pay period.
+export function checkLimits(day = today()) {
+    const s = settings(); if (!(s.alerts?.limits ?? true)) return [];
+    const ov = overview(day); const r = Plan.limitStates(s.payday, day, { saved: ov.saved, objective: s.savingObjective });
+    const sent = [];
+    for (const l of r.limits) {
+        if (!l.id || l.state === 'ok') continue;
+        const name = l.scope === 'month' ? 'This month' : l.scope === 'saving' ? 'Saving' : l.scope === 'tag' ? `#${l.target}` : (C.CATEGORIES.find(c => c.id === l.target)?.title || l.target);
+        const key = `limit:${l.id}:${l.state}:${r.period.start}`;
+        if (!sentOnce(key)) continue;
+        const text = l.state === 'over' ? `Finance: ${name} is over its limit: £${(l.spent / 100).toFixed(0)} of £${(l.amount / 100).toFixed(0)}.` : l.forecast > l.amount ? `Finance: ${name} is heading past its limit (forecast £${(l.forecast / 100).toFixed(0)} of £${(l.amount / 100).toFixed(0)}).` : `Finance: ${name} is at ${l.pct}% of its limit (£${(l.spent / 100).toFixed(0)} of £${(l.amount / 100).toFixed(0)}).`;
+        notify(text, key); sent.push(text);
+    }
+    return sent;
+}
+// Will each account have enough on the day its bills are due (before payday)? Warns once per bill date.
+export function shortfalls(day = today(), { warn = false } = {}) {
+    const s = settings(); const per = Pay.period(s.payday, day);
+    const due = Bills.due(day, per.end).filter(b => !b.paid && b.account);
+    const out = []; const run = new Map();
+    for (const b of due) {
+        const a = S.get('SELECT * FROM accounts WHERE id = ?', b.account); if (!a || a.balance === null || a.balance === undefined) continue;
+        const left = (run.has(a.id) ? run.get(a.id) : a.balance) - b.amount; run.set(a.id, left);
+        if (left < 0) out.push({ account: a.id, accountName: a.name, date: b.date, bill: b.name, short: -left });
+    }
+    if (warn) for (const x of out) if (sentOnce(`short:${x.account}:${x.date}`)) notify(`Finance: ${x.accountName} will be £${(x.short / 100).toFixed(2)} short on ${x.date} for ${x.bill}. Move money in before then.`, `short:${x.account}:${x.date}`);
+    return out;
+}
+export function setAlerts(b = {}) {
+    const s0 = readJson(F('.platopypus', 'finance.json'), {}) || {};
+    const a = s0.alerts || { payments: false, paymentsOver: 0, limits: true, shortfalls: true };
+    if (b.payments !== undefined) a.payments = !!b.payments;
+    if (b.paymentsOver !== undefined) a.paymentsOver = Math.max(0, Math.round(Number(b.paymentsOver) || 0));
+    if (b.limits !== undefined) a.limits = !!b.limits;
+    if (b.shortfalls !== undefined) a.shortfalls = !!b.shortfalls;
+    for (const k of ['unusual', 'priceRises', 'daily', 'pace', 'checkins']) if (b[k] !== undefined) a[k] = !!b[k];
+    if (b.unusualOver !== undefined) a.unusualOver = Math.max(0, Math.round(Number(b.unusualOver) || 0));
+    if (b.paceOver !== undefined) a.paceOver = Math.max(500, Math.round(Number(b.paceOver) || 3000));
+    if (b.quiet !== undefined) { const ok = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || ''); a.quiet = b.quiet && ok(b.quiet.from) && ok(b.quiet.to) ? { from: b.quiet.from, to: b.quiet.to } : null; }
+    if (b.dailyHour !== undefined) a.dailyHour = Math.min(23, Math.max(0, Math.round(Number(b.dailyHour) || 21)));
+    s0.alerts = a; writeJson(F('.platopypus', 'finance.json'), s0); return a;
+}
+export const limits = (day = today()) => { const s = settings(); const ov = overview(day); return Plan.limitStates(s.payday, day, { saved: ov.saved, objective: s.savingObjective }); };
+export const addLimit = b => { const l = Plan.addLimit(b); checkLimits(); return l; };
+export const updateLimit = (lid, b) => Plan.updateLimit(lid, b);
+export const removeLimit = lid => Plan.removeLimit(lid);
+export function billsView(day = today()) {
+    const s = settings(); const per = Pay.period(s.payday, day);
+    const to = new Date(Date.parse(day) + 60 * 864e5).toISOString().slice(0, 10);
+    const names = new Map(S.all('SELECT id, name FROM accounts').map(a => [a.id, a.name]));
+    return { due: Bills.due(day, to).map(b => ({ ...b, accountName: names.get(b.account) || null })), bills: Bills.list().map(b => ({ id: b.id, name: b.name, merchant: b.merchant, cadence: b.cadence, day: b.day, skip: b.skip_months ? JSON.parse(b.skip_months) : [], min: b.amount_min, max: b.amount_max, last: b.last, next: b.next, hidden: !!b.hidden, source: b.source, account: names.get(b.account) || null })), shortfalls: shortfalls(day), period: per };
+}
+export const updateBill = (bid, b) => Bills.update(bid, b);
+export function refreshBills() { return { found: Bills.refresh(k => C.merchantName(k)) }; }
+// Twice a day: catch up Starling (anything a webhook missed), bills, limits and shortfalls. Light: a few calls.
+let tickT = null;
+export function startTicker() {
+    // Hourly and light: Starling at most every 12 hours (webhooks carry the rest), a sheet every 3 hours, then the
+    // checks (limits, shortfalls, the daily summary at its hour).
+    if (tickT) return; let lastFull = 0;
+    const tick = async () => {
+        try {
+            if (!ready() || !settings().configured) return; await openDb(); const src = loadSrc();
+            if (src.starling?.token && (!src.starling.lastSync || Date.now() - src.starling.lastSync > 12 * 3600_000)) await refreshStarling();
+            if (src.sheet && (!src.sheet.lastSync || Date.now() - src.sheet.lastSync > 3 * 3600_000)) await refreshSheet();
+            if (src.monzo?.tokens && src.monzo.status === 'ok' && (!src.monzo.lastSync || Date.now() - src.monzo.lastSync > 6 * 3600_000)) await refreshMonzo().catch(() => {});
+            flushHeld();
+            if (Date.now() - lastFull > 6 * 3600_000) { lastFull = Date.now(); if (src.t212 || src.kraken || src.coinbase) await refreshInvest().catch(() => {}); else Inv.snapshot(); await afterNewLines(); if (settings().alerts?.shortfalls ?? true) shortfalls(today(), { warn: true }); }
+            checkLimits(); maybeDaily();
+        } catch { /* next time */ }
+    };
+    setTimeout(tick, 90_000); tickT = setInterval(tick, 3600_000); tickT.unref?.();
+}
+// When the page opens Finance: refresh Starling in the background if the last sync is over 15 minutes old.
+export function maybeRefresh() { const src = loadSrc(); const st = src.starling; if (st?.token && (!st.lastSync || Date.now() - st.lastSync > 15 * 60_000)) refreshStarling().catch(() => {}); if (src.sheet && (!src.sheet.lastSync || Date.now() - src.sheet.lastSync > 60 * 60_000)) refreshSheet().catch(() => {}); }
+
+
+// ---------- night-out pace ----------
+// After a live night-out payment: what went out in the last hour of tonight, and tonight's total. Alerts when the
+// last hour passes the set level (default £30); at most once an hour.
+const notifyUrgent = (text, key, opts = {}) => notify(text, key, { ...opts, urgent: true });
+export function pace(t) {
+    const al = settings().alerts || {}; const over = al.paceOver ?? 3000; if (!(al.pace ?? true) || !t?.time) return null;
+    const n = Patterns.nights(); if (!n.tonight || !n.tonightIds.includes(t.id)) return null;
+    const at = Date.parse(`${t.booked}T${t.time}:00Z`);
+    const lastHour = n.tonightIds.map(i => S.get('SELECT booked, time, amount_home FROM tx WHERE id = ?', i)).filter(x => x?.time && at - Date.parse(`${x.booked}T${x.time}:00Z`) <= 3600_000 && at >= Date.parse(`${x.booked}T${x.time}:00Z`)).reduce((a, x) => a - x.amount_home, 0);
+    const out = { lastHour, tonight: n.tonight.total, usual: n.avgNight };
+    if (lastHour >= over) { const hourKey = `pace:${n.tonight.date}:${t.time.slice(0, 2)}`; if (sentOnce(hourKey)) notifyUrgent(`Finance: £${(lastHour / 100).toFixed(2)} on your night out in the last hour · £${(n.tonight.total / 100).toFixed(2)} tonight${n.avgNight ? ` (a usual night is about £${Math.round(n.avgNight / 100)})` : ''}.`, hourKey, { quietMs: 1 }); }
+    return out;
+}
+// ---------- daily summary ----------
+const londonNow = () => { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(new Date()); const g = k => f.find(x => x.type === k)?.value; return { date: `${g('year')}-${g('month')}-${g('day')}`, hour: Number(g('hour')) % 24 }; };
+export function dailySummary(date = londonNow().date) {
+    const r = S.get(`SELECT COUNT(*) n, COALESCE(-SUM(amount_home), 0) v FROM tx WHERE kind = 'spend' AND amount < 0 AND booked = ?`, date);
+    const top = S.get(`SELECT category, -SUM(amount_home) v FROM tx WHERE kind = 'spend' AND amount < 0 AND booked = ? GROUP BY category ORDER BY v DESC LIMIT 1`, date);
+    const ov = overview(date);
+    const text = r.n ? `Finance: you spent £${(r.v / 100).toFixed(2)} today across ${r.n} payment${r.n === 1 ? '' : 's'}${top?.category ? `, most on ${(C.CATEGORIES.find(c => c.id === top.category)?.title || top.category).toLowerCase()}` : ''}.${ov.left !== null ? ` £${Math.round(ov.left / 100)} left until payday.` : ''}` : `Finance: nothing spent today.${ov.left !== null ? ` £${Math.round(ov.left / 100)} left until payday.` : ''}`;
+    return { date, count: r.n, total: r.v, top: top?.category || null, text };
+}
+function maybeDaily() {
+    const al = settings().alerts || {}; if (!(al.daily ?? false)) return;
+    const now = londonNow(); if (now.hour < (al.dailyHour ?? 21)) return;
+    if (!sentOnce(`daily:${now.date}`)) return;
+    notify(dailySummary(now.date).text, `daily:${now.date}`, { quietMs: 1 });
+}
+
+// ---------- Google Sheet source (bank-feed services that write to your sheet) ----------
+export async function connectSheet(b = {}, by = 'phone') {
+    const sa = Sheets.parseKey(b.key); const id = Sheets.sheetId(b.sheet);
+    const list = await Sheets.tabs(sa, id);
+    const src = loadSrc(); const old = src.sheet || {};
+    src.sheet = { key: vault.encrypt(JSON.stringify(sa)), email: sa.client_email, id, tabs: old.id === id ? old.tabs || {} : {}, available: list, lastSync: null, error: null };
+    saveSrc(src); log({ kind: 'source', by, what: `Google Sheet connected (${list.length} tabs)` }); record('finance', 'source-connected', { by, detail: 'sheet' });
+    return sourcesView();
+}
+// tabs: { "<tab title>": "new" | "<account id>" | "skip" }
+export function setSheetTabs(map = {}, by = 'phone') {
+    const src = loadSrc(); const sh = src.sheet; if (!sh) throw httpError(409, 'Connect a sheet first.');
+    for (const [tab, v] of Object.entries(map || {})) {
+        if (!(sh.available || []).includes(tab)) continue;
+        if (v === 'skip') sh.tabs[tab] = 'skip';
+        else if (v === 'new') { const a = addAccount({ name: tab.slice(0, 60), kind: /amex|american express|card|barclaycard|mbna|capital one/i.test(tab) ? 'credit' : 'current', source: 'import' }, by); S.run('UPDATE accounts SET source = \'sheet\', ext = ? WHERE id = ?', tab, a.id); sh.tabs[tab] = a.id; }
+        else if (S.get('SELECT 1 FROM accounts WHERE id = ?', String(v))) { sh.tabs[tab] = String(v); S.run('UPDATE accounts SET source = \'sheet\' WHERE id = ?', String(v)); }
+    }
+    saveSrc(src); refreshSheet().catch(() => {}); return sourcesView();
+}
+export function disconnectSheet(by = 'phone') {
+    const src = loadSrc(); delete src.sheet; saveSrc(src); S.run('UPDATE accounts SET source = \'import\' WHERE source = \'sheet\'');
+    log({ kind: 'source', by, what: 'Google Sheet disconnected (its lines stay)' }); record('finance', 'source-disconnected', { by, detail: 'sheet' });
+    return sourcesView();
+}
+let sheetRun = null;
+export function refreshSheet() { if (!sheetRun) sheetRun = doSheet().finally(() => { sheetRun = null; }); return sheetRun; }
+async function doSheet() {
+    const src = loadSrc(); const sh = src.sheet; if (!sh) return { skipped: true };
+    const sa = JSON.parse(vault.decrypt(sh.key)); const s = settings(); const rules = loadRules(); const merchants = loadMerchants();
+    let added = 0; const newIds = [];
+    try {
+        sh.available = await Sheets.tabs(sa, sh.id);
+        for (const [tab, acc] of Object.entries(sh.tabs || {})) {
+            if (acc === 'skip' || !S.get('SELECT 1 FROM accounts WHERE id = ?', acc) || !sh.available.includes(tab)) continue;
+            const rows = await Sheets.rows(sa, sh.id, tab); if (rows.length < 2) continue;
+            const map = P.guessMapping(rows); const r = P.fromCsv(rows, map);
+            S.tx(() => { for (const row of r.rows) { const x = upsertRow(acc, { ...row, key: `sheet:${row.key.slice(4)}` }, { s, rules, merchants }); if (x.added) { added++; newIds.push(x.id); } } });
+            const last = r.rows.filter(x => x.balance !== null && x.balance !== undefined).sort((x, y) => (x.date < y.date ? -1 : 1)).pop();
+            if (last) S.run('UPDATE accounts SET balance = ?, balance_at = ?, last_sync = ? WHERE id = ?', last.balance, last.date, Date.now(), acc);
+        }
+        sh.lastSync = Date.now(); sh.error = null;
+    } catch (e) { sh.error = e.message; if (e.status === 401 || e.status === 403) notify(`Finance: the Google Sheet stopped working (${e.message}).`, 'sheet-err'); }
+    const cur = loadSrc(); if (cur.sheet) { cur.sheet.lastSync = sh.lastSync; cur.sheet.error = sh.error; cur.sheet.available = sh.available; saveSrc(cur); }
+    if (added) { await afterNewLines(newIds); log({ kind: 'sync', by: 'box', what: `Google Sheet: ${added} new` }); }
+    return { added, error: sh.error };
+}
+
+// ---------- patterns and plans (for the page and the tools) ----------
+export function patterns() { const s = settings(); return { nights: Patterns.nights(), trips: Patterns.trips({ home: s.homeCurrency }), repeats: Patterns.repeats(), when: Patterns.when() }; }
+export const plans = o => Plans.list(o);
+export function addPlan(b = {}, by = 'phone') { const p = Plans.create(b); log({ kind: 'plan', by, what: `Plan: ${p.name}` }); return p; }
+export const updatePlan = (pid, b) => Plans.update(pid, b);
+export const removePlan = pid => Plans.remove(pid);
+
+
+// ---------- agents: chat, sorting, email (finance/agent.js) ----------
+// The brief agents read first: the editable prompt (AI prompts → Finance brief), readable by the agent user.
+export function writeBrief() {
+    try {
+        const f = F('.platopypus', 'finance.md'); fs.writeFileSync(f, `${(prompts.text('finance-brief') || '# Finance').trim()}\n`);
+        const a = agentUser.info(); if (a && process.getuid?.() === 0) { fs.chownSync(f, 0, a.gid); fs.chmodSync(f, 0o640); }
+    } catch { /* not set up */ }
+}
+export function setAgentRunner({ run, isAlive }) { Agent.setup({ root: ROOT, run: async (prompt, base) => { writeBrief(); return run(prompt, base); }, isAlive }); }
+Agent.setup({ root: ROOT });
+const HEAD = 'You are a Finance agent. Read $PORTHOLE_SECURITY_FILE first and follow it. Use the finance tools (MCP server "finance", or the `finance` command).';
+export function startCategorise(by = 'phone') {
+    if (!toCheckCount()) throw httpError(400, 'Nothing to check: every line has a place.');
+    return Agent.start('categorise', `${HEAD}\n\nJob: categorise (job id "categorise").\n1. to_check with limit 200, and categories.\n2. For each merchant you are confident about (a known shop or service, or a clear description), place_merchant with the best category. Bars, pubs and clubs are nights-out; restaurants, cafés and takeaways eating-out; supermarkets groceries. Leave anything unclear: the person will place it.\n3. Every 25 merchants, job_progress (job "categorise", a short note).\n4. job_done (job "categorise", summary: how many you placed and how many you left, in one line).`, { by });
+}
+export function startEmail(by = 'phone') {
+    const j = Agent.job('email'); const since = j.cursor && /^\d{4}-\d{2}-\d{2}$/.test(j.cursor) ? j.cursor : new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+    return Agent.start('email', `${HEAD}\n\nJob: email (job id "email"), reading from ${since} onwards (oldest first).\n1. Check which mail connector you have (Gmail or Outlook tools from the Claude app). Call connectors with mail true/false and its name. If none: job_done with summary "No mail connector" and stop.\n2. Search only for: order confirmations (Amazon and other shops), bill notices (council tax, energy, broadband, water, mobile, TV licence, insurance renewals) and pay-later agreements and schedules (Klarna, Clearpay, PayPal Pay in 3, Zilch). Nothing personal.\n3. For each, save_receipt, save_bill_notice or save_paylater as the brief says. Amounts in pence.\n4. After each month of mail, job_progress (job "email", cursor: the last date you finished, YYYY-MM-DD).\n5. job_done (job "email", summary: how many receipts, bills and pay-later agreements you saved).`, { by });
+}
+export async function chatSend(text, by = 'phone') {
+    const t = clip(text, 2000); if (!t) throw httpError(400, 'Write something first.');
+    const prior = Agent.history(12);
+    Agent.say('me', t);
+    try {
+        await Agent.start('chat', `${HEAD}\n\nJob: chat (job id "chat"). The person wrote:\n"""${t}"""\n\nEarlier in the chat:\n${prior || '(nothing yet)'}\n\nWork out the answer from their own figures (summary, search, patterns, plans, bills, limits). Then call chat_reply once: a short, plain answer in pounds (the tools give pence). If they mention something they plan to do (an evening out, a trip, a purchase, saving for something), size it from their own patterns (their usual night out, their per-day spend on trips) and offer a plan card in chat_reply (plan: kind "budget" with start and end dates, "goal" with amount, monthly and end date, or "paylater"). Say what is left until payday after it. Never say a plan is set: they confirm the card. If they ask what to buy, sell or invest in, explain options and trade-offs with their figures but do not recommend a product.`, { by });
+    } catch (e) { Agent.say('system', e.message); throw e; }
+    return Agent.chat();
+}
+export function chatView() { const j = Agent.job('chat'); return { ...Agent.chat(), pending: j.status === 'running', failed: j.status === 'failed' ? j.reason : null }; }
+export function confirmCard(mid, by = 'phone') {
+    const m = Agent.chat().messages.find(x => x.id === mid); if (!m?.plan) throw httpError(404, 'No such plan card.');
+    if (m.planStatus === 'confirmed') throw httpError(409, 'Already confirmed.');
+    const p = addPlan(m.plan, by); Agent.cardDone(mid, 'confirmed'); Agent.say('system', `Plan saved: ${p.name}.`);
+    return { plan: p, chat: chatView() };
+}
+export function dismissCard(mid) { Agent.cardDone(mid, 'dismissed'); return chatView(); }
+export const clearChat = () => Agent.clearChat();
+export function agentView() { return { jobs: Agent.jobs(), connectors: Agent.connectors(), toCheck: toCheckCount() }; }
+
+// ---------- what the agent read in email ----------
+const looksLike = (merchant, t) => { const w = String(merchant || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length >= 3); const h = `${t.merchant} ${String(t.raw).toLowerCase()}`; return !w.length || w.some(x => h.includes(x)); };
+// An order email: matched to the card line by amount (±1p) within two days before to six after, preferring the name.
+export function saveReceipt(b = {}, by = 'agent') {
+    const merchant = clip(b.merchant, 60).toLowerCase(); const day = String(b.date || ''); const total = Math.round(Number(b.total));
+    if (!merchant || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !(total > 0)) throw httpError(400, 'A receipt needs merchant, date (YYYY-MM-DD) and total (pence).');
+    const items = (Array.isArray(b.items) ? b.items : []).map(x => clip(typeof x === 'string' ? x : x?.name, 120)).filter(Boolean).slice(0, 30);
+    const ref = clip(b.ref, 60) || `${day}:${total}`;
+    const cands = S.all(`SELECT * FROM tx WHERE amount < 0 AND ABS(-amount_home - ?) <= 1 AND julianday(booked) - julianday(?) BETWEEN -2 AND 6 AND id NOT IN (SELECT tx FROM receipts WHERE tx IS NOT NULL) ORDER BY ABS(julianday(booked) - julianday(?))`, total, day, day);
+    const t = cands.find(c => looksLike(merchant, c)) || (cands.length === 1 ? cands[0] : null);
+    const r = S.run('INSERT OR IGNORE INTO receipts (id, tx, merchant, day, total, items, ref, source, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id('e'), t?.id || null, merchant, day, total, JSON.stringify(items), ref, 'email', Date.now());
+    if (!r.changes) return { duplicate: true };
+    log({ kind: 'email', by, what: `Receipt ${C.merchantName(merchant)} £${(total / 100).toFixed(2)}${t ? ' (matched)' : ''}` });
+    return { matched: !!t, tx: t?.id || null };
+}
+// Receipts not matched yet get another try when new lines arrive.
+function matchReceipts() {
+    for (const r of S.all('SELECT * FROM receipts WHERE tx IS NULL AND day >= ?', new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10))) {
+        const cands = S.all(`SELECT * FROM tx WHERE amount < 0 AND ABS(-amount_home - ?) <= 1 AND julianday(booked) - julianday(?) BETWEEN -2 AND 6 AND id NOT IN (SELECT tx FROM receipts WHERE tx IS NOT NULL)`, r.total, r.day, r.day);
+        const t = cands.find(c => looksLike(r.merchant, c)) || (cands.length === 1 ? cands[0] : null);
+        if (t) S.run('UPDATE receipts SET tx = ? WHERE id = ?', t.id, r.id);
+    }
+}
+export function saveBillNotice(b = {}, by = 'agent') {
+    const merchant = C.merchantKey(clip(b.merchant || b.name, 60)); if (!merchant) throw httpError(400, 'A bill notice needs who it is from.');
+    const dates = (Array.isArray(b.dates) ? b.dates : []).map(x => ({ date: String(x?.date || ''), amount: Math.round(Number(x?.amount)) }));
+    const bill = Bills.fromNotice({ merchant, name: clip(b.name || b.merchant, 60), dates });
+    log({ kind: 'email', by, what: `Bill notice: ${bill.name} (${JSON.parse(bill.dates).length} payments)` });
+    return { id: bill.id, payments: JSON.parse(bill.dates).length };
+}
+export function savePaylater(b = {}, by = 'agent') {
+    const provider = clip(b.provider, 30).toLowerCase(); const schedule = (Array.isArray(b.instalments) ? b.instalments : []).map(x => ({ date: String(x?.date || ''), amount: Math.round(Number(x?.amount)), paid: !!x?.paid }));
+    const total = schedule.reduce((a, x) => a + (x.amount || 0), 0); if (!provider || !(total > 0)) throw httpError(400, 'A pay-later agreement needs the provider and its instalments (date, amount in pence).');
+    const first = schedule.map(x => x.date).sort()[0];
+    const dup = S.all('SELECT * FROM plans WHERE kind = \'paylater\' AND merchant = ? AND amount = ? AND start = ?', provider, total, first);
+    if (dup.length) return { duplicate: true, id: dup[0].id };
+    const p = Plans.create({ kind: 'paylater', name: clip(b.name || `${provider} order`, 60), amount: total, provider, start: first, schedule, from: 'email' });
+    log({ kind: 'email', by, what: `Pay-later: ${p.name} (${schedule.length} instalments)` });
+    return { id: p.id, instalments: p.instalments.length };
+}
+
+// ---------- check-ins ----------
+// A big night (well over the usual) or a recent order that may have been a present gets one quick question; the
+// answer becomes #tags on the lines (and a record of the night). Never more than three open; each asked once.
+export function makeCheckins() {
+    if (!(settings().alerts?.checkins ?? true)) return [];
+    const made = []; const n = Patterns.nights(); const now = new Date(); const todayL = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+    for (const night of n.nights.slice(0, 6)) {
+        if (night.date >= todayL || Date.parse(night.date) < Date.now() - 8 * 864e5) continue;
+        if (night.total < Math.max(4000, Math.round((n.avgNight || 0) * 1.5)) && night.places < 4) continue;
+        const ids = Patterns.idsOfNight(night.date); if (!ids.length) continue;
+        const tagged = S.get(`SELECT COUNT(*) n FROM tx_tags WHERE tx IN (${ids.map(() => '?').join(',')})`, ...ids).n; if (tagged) continue;
+        const day = new Date(night.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+        const q = Agent.addCheckin({ key: `night:${night.date}`, kind: 'night', date: night.date, total: night.total, ids,
+            question: `${day} was a big one: £${(night.total / 100).toFixed(2)} across ${night.places} place${night.places === 1 ? '' : 's'}${night.taxis ? ' and taxis' : ''}${n.avgNight ? ` (a usual night is about £${Math.round(n.avgNight / 100)})` : ''}. What was it, and who were you with?`,
+            options: ['Birthday', 'Work do', 'Date', 'Just out'] });
+        if (q) made.push(q);
+    }
+    for (const r of S.all(`SELECT r.*, t.category, t.booked FROM receipts r JOIN tx t ON t.id = r.tx WHERE r.day >= ? AND COALESCE(t.category, '') != 'gifts'`, new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10))) {
+        if (S.get('SELECT 1 FROM tx_tags WHERE tx = ?', r.tx)) continue;
+        const items = JSON.parse(r.items || '[]');
+        const q = Agent.addCheckin({ key: `gift:${r.id}`, kind: 'gift', date: r.day, total: r.total, ids: [r.tx], question: `Was the £${(r.total / 100).toFixed(2)} ${C.merchantName(r.merchant)} order on ${new Date(r.day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${items.length ? ` (${items.slice(0, 2).join(', ')})` : ''} a present?`, options: ['Yes, a present', 'No'] });
+        if (q) made.push(q);
+    }
+    if (made.length && sentOnce(`checkin:${made[0].id}`)) notify(`Finance has ${made.length === 1 ? 'a question' : `${made.length} questions`} for you (one tap each).`, `checkin:${made[0].id}`);
+    return made;
+}
+export function checkinsView() { return Agent.checkins().items.filter(x => !x.answered && !x.skipped).map(({ ids, ...x }) => ({ ...x, lines: ids?.length || 0 })); }
+export function answerCheckin(cid, b = {}, by = 'phone') {
+    const it = Agent.checkins().items.find(x => x.id === cid); if (!it) throw httpError(404, 'No such question.');
+    if (b.skip) return Agent.answerCheckin(cid, { skipped: true });
+    const option = clip(b.option, 40); const text = clip(b.text, 200);
+    if (it.kind === 'gift') {
+        const yes = /^yes/i.test(option);
+        if (yes) for (const t of it.ids) { setCategory(t, { category: 'gifts' }, by); S.run('INSERT OR IGNORE INTO tx_tags (tx, tag) VALUES (?, ?)', t, 'gift'); if (text) for (const g of normTags(text.split(/\s+/).slice(0, 3).join('-'))) S.run('INSERT OR IGNORE INTO tx_tags (tx, tag) VALUES (?, ?)', t, g); }
+        return Agent.answerCheckin(cid, { answered: true, option, text });
+    }
+    // A night: tags from the choice and the words (first three words of what they wrote), and a record of the night.
+    const tags = normTags([option && option !== 'Just out' ? option : null, text ? text.split(/[\s,]+/).slice(0, 3).join('-') : null].filter(Boolean));
+    const name = text ? text.slice(0, 60) : option || 'Night out';
+    const rec = Plans.record({ name, start: it.date, tag: tags[tags.length - 1] || 'night-out', amount: it.total });
+    for (const t of it.ids) { for (const g of [...tags, rec.tag]) S.run('INSERT OR IGNORE INTO tx_tags (tx, tag) VALUES (?, ?)', t, g); if (text) S.run('UPDATE tx SET note = COALESCE(note, ?) WHERE id = ?', text, t); }
+    log({ kind: 'checkin', by, what: `Night of ${it.date}: ${name}` });
+    return Agent.answerCheckin(cid, { answered: true, option, text, record: rec.id });
+}
+// Every two minutes: notice agent jobs that stopped, tell the chat, resume paused jobs whose time has come.
+let watchT = null;
+export function startAgentWatch() {
+    if (watchT) return;
+    watchT = setInterval(() => {
+        try {
+            if (!ready() || !S.isOpen()) return;
+            for (const j of Agent.watch()) { if (j.kind === 'chat') Agent.say('system', j.reason); else notify(`Finance: ${Agent.JOBS[j.kind].title.toLowerCase()} stopped part-way (often a usage limit). It carries on later by itself.`, `job:${j.kind}:${j.started}`); }
+            for (const j of Agent.due()) { (j.kind === 'categorise' ? (toCheckCount() ? startCategorise('box') : null) : j.kind === 'email' ? startEmail('box') : null)?.catch?.(() => {}); }
+        } catch { /* next time */ }
+    }, 120_000); watchT.unref?.();
+}
+
+
+// ---------- iPhone Shortcuts: Apple Pay taps and "how much left?" (registered with kit/shortcuts.js) ----------
+// Tokens and recipes are Plato-wide (the Shortcuts page); Finance only says what its two actions do, and which
+// account each Wallet card's payments land in.
+const shortcutCfg = () => { const s = loadSrc(); return s.shortcut || { cards: {} }; };
+const saveShortcut = v => { const s = loadSrc(); s.shortcut = v; saveSrc(s); };
+export function shortcutView() { const c = shortcutCfg(); return { cards: c.cards || {}, seen: c.seen || [] }; }
+// Which Finance account a Wallet card's taps belong to: an account id, or "any" (a card wrapper like Curve: the tap
+// is matched to whichever account the payment shows up in).
+export function setShortcutCards(map = {}) {
+    const c = shortcutCfg(); c.cards = c.cards || {};
+    for (const [card, v] of Object.entries(map || {})) { const k = clip(card, 60); if (!k) continue; if (v === 'any' || v === '' || v === null) c.cards[k] = 'any'; else if (S.get('SELECT 1 FROM accounts WHERE id = ?', String(v))) c.cards[k] = String(v); }
+    saveShortcut(c); return shortcutView();
+}
+const londonStamp = () => { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const g = k => f.find(x => x.type === k)?.value; return { date: `${g('year')}-${g('month')}-${g('day')}`, time: `${g('hour') === '24' ? '00' : g('hour')}:${g('minute')}` }; };
+const SYMS = { '£': 'GBP', '€': 'EUR', $: 'USD' };
+// Shortcuts sends the Wallet transaction's Amount as text ("£18.40", "18,40 €", "18.40") and Merchant and Card names.
+export function parseTapAmount(v, fallback = 'GBP') {
+    const s = String(v ?? '').trim(); const sym = Object.keys(SYMS).find(k => s.includes(k)); const code = (s.match(/\b([A-Z]{3})\b/) || [])[1];
+    const comma = /\d,\d{2}(?!\d)/.test(s) && !/\d\.\d{2}(?!\d)/.test(s);
+    const n = P.money(s.replace(/[A-Z]{3}/g, ''), { decimalComma: comma }); if (n === null) return null;
+    return { amount: Math.abs(n), currency: code || (sym ? SYMS[sym] : fallback) };
+}
+function tapAccount() {
+    let a = S.get('SELECT * FROM accounts WHERE source = \'tap\' LIMIT 1');
+    if (!a) { const n = addAccount({ name: 'Apple Pay taps', kind: 'current', source: 'import' }, 'box'); S.run('UPDATE accounts SET source = \'tap\' WHERE id = ?', n.id); a = S.get('SELECT * FROM accounts WHERE id = ?', n.id); }
+    return a;
+}
+export async function shortcutTap(b = {}, label = 'Shortcut') {
+    if (!ready()) throw httpError(404, 'Not found.'); await openDb();
+    const tok = { label };
+    const s = settings(); const amt = parseTapAmount(b.amount, s.homeCurrency); if (!amt || !amt.amount) throw httpError(400, 'No amount.');
+    const merchant = clip(b.merchant || b.name, 80) || 'Apple Pay'; const card = clip(b.card, 60) || 'Wallet';
+    const c = shortcutCfg(); c.seen = [...new Set([card, ...(c.seen || [])])].slice(0, 20); saveShortcut(c);
+    const target = c.cards?.[card] && c.cards[card] !== 'any' ? c.cards[card] : null;
+    const when = londonStamp();
+    // Already there (a live bank was quicker)? Then the tap adds nothing.
+    const dup = S.get(`SELECT id FROM tx WHERE amount = ? AND ABS(julianday(booked) - julianday(?)) <= 1 AND source_key NOT LIKE 'tap:%' ${target ? 'AND account = ?' : ''} AND created > ? LIMIT 1`, -amt.amount, when.date, ...(target ? [target] : []), Date.now() - 2 * 3600_000);
+    if (dup) return { ok: true, merged: true, id: dup.id };
+    const acc = tapAccount();
+    const row = { key: `tap:${crypto.randomUUID()}`, date: when.date, time: when.time, amount: -amt.amount, currency: amt.currency, raw: merchant, pending: 1 };
+    const r = S.tx(() => upsertRow(acc.id, row));
+    S.run('UPDATE tx SET note = ? WHERE id = ?', `Apple Pay · ${card}${target ? ` → ${S.get('SELECT name FROM accounts WHERE id = ?', target)?.name || ''}` : ''}`, r.id);
+    S.run('UPDATE accounts SET last_sync = ? WHERE id = ?', Date.now(), acc.id);
+    log({ kind: 'tap', by: `shortcut:${tok.label}`, what: `${merchant} ${amt.currency} ${(amt.amount / 100).toFixed(2)} (${card})` });
+    setImmediate(() => { afterNewLines([r.id]).then(() => { liveChecks(r.id); changedHook?.(); }).catch(() => {}); });
+    return { ok: true, id: r.id };
+}
+// When the bank's own line arrives (webhook, sheet, import), the tap it matches is folded into it: its tags and note
+// move over and the tap goes, so nothing counts twice. Taps nobody matched after 10 days stay as they are.
+function mergeTaps(ids) {
+    const c = shortcutCfg(); let n = 0;
+    for (const tid of ids) {
+        const t = S.get('SELECT * FROM tx WHERE id = ?', tid); if (!t || t.amount >= 0 || String(t.source_key).startsWith('tap:')) continue;
+        const taps = S.all(`SELECT * FROM tx WHERE source_key LIKE 'tap:%' AND amount = ? AND julianday(?) - julianday(booked) BETWEEN -1 AND 5 ORDER BY booked`, t.amount, t.booked);
+        const tap = taps.find(x => { const card = (x.note || '').replace(/^Apple Pay · /, '').split(' → ')[0]; const m = c.cards?.[card]; return !m || m === 'any' || m === t.account; });
+        if (!tap) continue;
+        S.tx(() => {
+            for (const g of S.all('SELECT tag FROM tx_tags WHERE tx = ?', tap.id)) S.run('INSERT OR IGNORE INTO tx_tags (tx, tag) VALUES (?, ?)', t.id, g.tag);
+            if (tap.cat_by === 'person' && tap.category) S.run('UPDATE tx SET category = ?, cat_by = \'person\' WHERE id = ?', tap.category, t.id);
+            if (!t.time && tap.time) S.run('UPDATE tx SET time = ? WHERE id = ?', tap.time, t.id);
+            S.run('UPDATE receipts SET tx = ? WHERE tx = ?', t.id, tap.id);
+            S.run('DELETE FROM tx_tags WHERE tx = ?', tap.id); S.run('DELETE FROM tx WHERE id = ?', tap.id);
+        }); n++;
+    }
+    return n;
+}
+export async function shortcutLeft() {
+    if (!ready()) throw httpError(404, 'Not found.'); await openDb();
+    const o = overview(londonStamp().date); const cur = o.homeCurrency === 'GBP' ? '£' : `${o.homeCurrency} `;
+    const nx = new Date(o.period.next + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const text = o.left === null ? `Spent ${cur}${(o.spent / 100).toFixed(2)} since payday.` : `${cur}${Math.round(o.left / 100)} left until payday (${nx}), about ${cur}${Math.round((o.perDay || 0) / 100)} a day.${o.tonight ? ` Tonight so far: ${cur}${(o.tonight.total / 100).toFixed(2)}.` : ''}`;
+    return { text, left: o.left, perDay: o.perDay, payday: o.period.next, tonight: o.tonight ? o.tonight.total : null };
+}
+let changedHook = null;
+export function setChangedHook(fn) { changedHook = fn; }
+const financeOn = async () => { try { const ad = await import('../addons.js'); return (await ad.isAdded('finance')) && ready() && settings().configured; } catch { return false; } };
+Shortcuts.register('finance', { id: 'tap', title: 'Log an Apple Pay payment', description: 'Logs a Wallet payment in Finance the moment it happens (matched to the bank line when that arrives). Use with the "When I pay with Apple Pay" trigger.', method: 'POST', level: 'act', output: 'json', triggers: ['wallet'],
+    inputs: [{ name: 'merchant', title: 'Merchant', from: 'Shortcut Input → Merchant' }, { name: 'amount', title: 'Amount', from: 'Shortcut Input → Amount' }, { name: 'card', title: 'Card', from: 'Shortcut Input → Card or Pass' }],
+    available: financeOn, run: async (i, { token }) => { const r = await shortcutTap(i, token.label); return { text: r.merged ? 'Already in Finance.' : 'Logged.', data: r }; } });
+Shortcuts.register('finance', { id: 'left', title: 'How much is left until payday', description: 'One line: what is left to spend until payday after bills and saving, per day, and tonight\'s night out so far.', method: 'GET', level: 'read', output: 'text', inputs: [],
+    available: financeOn, run: async () => { const r = await shortcutLeft(); return { text: r.text, data: r }; } });
+
+// ---------- the phone app's Finance surfaces (change-driven, contract like the others) ----------
+// finance           left to spend, per day, payday, saving, warnings, tonight
+// finance/tonight   the live night-out view (for a Live Activity): tonight's total, the last hour, the usual night,
+//                   what is left of the nights-out limit, since when; empty when there is no night out going
+export function surfaceData() {
+    const o = overview(londonStamp().date);
+    const n = Patterns.nights(); const t = n.tonight;
+    let lastHour = 0, limitLeft = null;
+    if (t) {
+        const now = Date.now(); const ids = n.tonightIds;
+        for (const i of ids) { const x = S.get('SELECT booked, time, amount_home FROM tx WHERE id = ?', i); if (!x?.time) continue; const at = Date.parse(`${x.booked}T${x.time}:00Z`) - londonOffsetMs(); if (now - at <= 3600_000) lastHour += -x.amount_home; }
+        const l = Plan.limitStates(settings().payday, o.period.today, { saved: o.saved, objective: o.objective }).limits.find(x => x.scope === 'category' && x.target === 'nights-out');
+        if (l) limitLeft = l.amount - l.spent;
+    }
+    return {
+        summary: { left: o.left, perDay: o.perDay, payday: o.period.next, daysLeft: o.period.daysLeft, spent: o.spent, saved: o.saved, objective: o.objective, billsDue: o.billsDue, warnings: (o.limitWarnings || []).filter(x => x.id).length + (o.shortfalls || []).length, currency: o.homeCurrency },
+        tonight: t ? { date: t.date, total: t.total, places: t.places, taxis: t.taxis, since: t.first, last: t.last, lastHour, usual: n.avgNight || null, limitLeft } : null,
+    };
+}
+const londonOffsetMs = () => { const d = new Date(); const l = new Date(d.toLocaleString('en-US', { timeZone: 'Europe/London' })); const u = new Date(d.toLocaleString('en-US', { timeZone: 'UTC' })); return l - u; };
+
+
+// ---------- investments and strategy (finance/invest.js, finance/sources/invest.js) ----------
+// Keys (read-only) are kept encrypted like the bank's, in sources.json, and used only by the server.
+export function investSources() { const s = loadSrc(); const v = k => s[k] ? { connected: true, env: s[k].env || null, wrapper: s[k].wrapper || 'none', lastSync: s[k].lastSync || null, error: s[k].error || null } : { connected: false }; return { t212: v('t212'), kraken: v('kraken'), coinbase: v('coinbase') }; }
+const INV_NAME = { t212: 'Trading 212', kraken: 'Kraken', coinbase: 'Coinbase' };
+const readInvest = (kind, cfg) => (kind === 't212' ? Invest.trading212(cfg) : kind === 'kraken' ? Invest.kraken(cfg, settings().homeCurrency) : Coinbase.balances(cfg, settings().homeCurrency));
+export async function connectInvest(kind, b = {}, by = 'phone') {
+    if (!['t212', 'kraken', 'coinbase'].includes(kind)) throw httpError(400, 'Trading 212, Kraken or Coinbase.');
+    const key = clip(b.key, 300); const secret = String(b.secret || '').trim().slice(0, 4000);
+    if (!key || (kind !== 't212' && !secret)) throw httpError(400, kind === 'kraken' ? 'Paste the API key and its private key.' : kind === 'coinbase' ? 'Paste the key name (organizations/…/apiKeys/…) and its private key.' : 'Paste the API key and its secret.');
+    const cfg = { key, secret, env: b.env === 'demo' ? 'demo' : 'live' };
+    const got = await readInvest(kind, cfg);
+    const src = loadSrc(); src[kind] = { enc: vault.encrypt(JSON.stringify(cfg)), env: cfg.env, wrapper: Inv.WRAPPERS.includes(b.wrapper) ? b.wrapper : kind === 't212' ? 'gia' : 'none', lastSync: Date.now(), error: null }; saveSrc(src);
+    Inv.putSource(kind, got.holdings, { wrapper: src[kind].wrapper }); Inv.snapshot();
+    log({ kind: 'source', by, what: `${INV_NAME[kind]} connected (${got.holdings.length} holdings)` }); record('finance', 'source-connected', { by, detail: kind });
+    return investView();
+}
+export function disconnectInvest(kind, by = 'phone') {
+    const src = loadSrc(); if (!src[kind]) throw httpError(404, 'Not connected.'); delete src[kind]; saveSrc(src);
+    S.run('DELETE FROM holdings WHERE source = ?', kind); log({ kind: 'source', by, what: `${kind} disconnected` }); record('finance', 'source-disconnected', { by, detail: kind });
+    return investView();
+}
+let invRun = null;
+export function refreshInvest() { if (!invRun) invRun = doInvest().finally(() => { invRun = null; }); return invRun; }
+async function doInvest() {
+    const src = loadSrc(); const out = {};
+    for (const kind of ['t212', 'kraken', 'coinbase']) {
+        const st = src[kind]; if (!st) continue;
+        try { const cfg = JSON.parse(vault.decrypt(st.enc)); const got = await readInvest(kind, cfg); Inv.putSource(kind, got.holdings, { wrapper: st.wrapper }); st.lastSync = Date.now(); st.error = null; out[kind] = got.holdings.length; }
+        catch (e) { st.error = e.message; out[kind] = e.message; if (e.status === 401) notify(`Finance: ${INV_NAME[kind]} refused its key. Reconnect it in Finance → Invest.`, `inv-401:${kind}`); }
+    }
+    const cur = loadSrc(); for (const k of ['t212', 'kraken', 'coinbase']) if (cur[k] && src[k]) { cur[k].lastSync = src[k].lastSync; cur[k].error = src[k].error; } saveSrc(cur);
+    Inv.snapshot(); return out;
+}
+export function setInvestSettings(b = {}) {
+    const s0 = readJson(F('.platopypus', 'finance.json'), {}) || {}; const v = s0.invest || { isaMatch: [], isaAdded: 0 };
+    if (b.isaMatch !== undefined) v.isaMatch = (Array.isArray(b.isaMatch) ? b.isaMatch : String(b.isaMatch).split(',')).map(x => clip(x, 40).toLowerCase()).filter(Boolean).slice(0, 6);
+    if (b.isaAdded !== undefined) v.isaAdded = Math.max(0, Math.round(Number(b.isaAdded) || 0));
+    if (b.wrapper && ['t212', 'kraken', 'coinbase'].includes(b.source) && Inv.WRAPPERS.includes(b.wrapper)) { const src = loadSrc(); if (src[b.source]) { src[b.source].wrapper = b.wrapper; saveSrc(src); S.run('UPDATE holdings SET wrapper = ? WHERE source = ?', b.wrapper, b.source); } }
+    s0.invest = v; writeJson(F('.platopypus', 'finance.json'), s0); return investView();
+}
+export function investView() { const s = settings(); const inv = s.invest || { isaMatch: [], isaAdded: 0 }; return { ...Inv.view(), sources: investSources(), strategy: Inv.checks(inv), settings: inv }; }
+export const whatIf = b => Inv.whatIf(b);
+export const addHolding = b => { const h = Inv.addManual(b); Inv.snapshot(); return h; };
+export const updateHolding = (hid, b) => { const h = Inv.updateHolding(hid, b); Inv.snapshot(); return h; };
+export const removeHolding = hid => { const r = Inv.removeHolding(hid); Inv.snapshot(); return r; };
+
+
+// ---------- Monzo (finance/sources/monzo.js) ----------
+// Settings, tokens and the client secret live in sources.json (encrypted, 0600). Webhook address: /hooks/finance/monzo/<secret>.
+const monzoCfg = () => loadSrc().monzo || null;
+const saveMonzo = m => { const s = loadSrc(); if (m) s.monzo = m; else delete s.monzo; saveSrc(s); };
+export function monzoView() { const m = monzoCfg(); return m ? { connected: !!m.tokens, waiting: m.status === 'approve', status: m.status || null, lastSync: m.lastSync || null, error: m.error || null, history: !!m.backfilled, hooks: Object.keys(m.hooks || {}).length } : { connected: false }; }
+export function monzoStart(b = {}, base, by = 'phone') {
+    const clientId = clip(b.clientId, 120); const clientSecret = String(b.clientSecret || '').trim().slice(0, 300);
+    if (!/^oauth2client_/.test(clientId) || !clientSecret) throw httpError(400, 'Paste the client ID (oauth2client_…) and secret of your Monzo OAuth client (developers.monzo.com → Clients, confidential).');
+    const state = crypto.randomBytes(18).toString('base64url'); const redirect = `${base}/oauth/finance-monzo`;
+    const old = monzoCfg() || {};
+    saveMonzo({ ...old, client: vault.encrypt(JSON.stringify({ clientId, clientSecret })), base, redirect, state: { v: state, exp: Date.now() + 15 * 60_000 }, status: 'signin', hookSecret: old.hookSecret || crypto.randomBytes(24).toString('base64url') });
+    log({ kind: 'source', by, what: 'Monzo sign-in started' });
+    return { url: Monzo.authorizeUrl({ clientId, redirect, state }), redirect };
+}
+export async function monzoCallback(q = {}, by = 'phone') {
+    await openDb(); const m = monzoCfg(); if (!m?.state || m.state.exp < Date.now()) throw httpError(400, 'That sign-in has expired; start again from Finance → Accounts.');
+    const a = Buffer.from(String(q.state || '')); const b = Buffer.from(m.state.v);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw httpError(400, 'That sign-in did not start here.');
+    if (!q.code) throw httpError(400, q.error_description || 'Monzo did not send a code.');
+    const c = JSON.parse(vault.decrypt(m.client));
+    const t = await Monzo.exchange({ clientId: c.clientId, clientSecret: c.clientSecret, redirect: m.redirect, code: String(q.code) });
+    saveMonzo({ ...m, state: null, tokens: vault.encrypt(JSON.stringify(t)), status: 'approve', approveFrom: Date.now(), backfilled: false, error: null });
+    record('finance', 'source-connected', { by, detail: 'monzo' }); log({ kind: 'source', by, what: 'Monzo signed in; waiting for approval in the Monzo app' });
+    watchMonzoApproval();
+    return monzoView();
+}
+let approvalT = null;
+// After signing in, Monzo needs a tap in its app. Check every 20 s for ten minutes; the moment it works, load the full
+// history (only possible in the first five minutes after approval).
+function watchMonzoApproval() {
+    clearInterval(approvalT); const until = Date.now() + 10 * 60_000;
+    approvalT = setInterval(async () => {
+        const m = monzoCfg(); if (!m || m.status !== 'approve' || Date.now() > until) { clearInterval(approvalT); if (m?.status === 'approve') { m.status = 'error'; m.error = 'Not approved in the Monzo app within ten minutes. Connect again and approve when the app asks.'; saveMonzo(m); } return; }
+        try { await refreshMonzo({ full: true }); if (monzoCfg()?.status === 'ok') clearInterval(approvalT); } catch { /* not yet */ }
+    }, 20_000); approvalT.unref?.();
+}
+async function monzoAccess(m) {
+    let t = JSON.parse(vault.decrypt(m.tokens));
+    if (t.expires - Date.now() < 5 * 60_000 && t.refresh) {
+        const c = JSON.parse(vault.decrypt(m.client)); t = await Monzo.refresh({ clientId: c.clientId, clientSecret: c.clientSecret, refreshToken: t.refresh });
+        const cur = monzoCfg(); cur.tokens = vault.encrypt(JSON.stringify(t)); saveMonzo(cur);
+    }
+    return t.access;
+}
+let monzoRun = null;
+export function refreshMonzo(o = {}) { if (!monzoRun) monzoRun = doMonzo(o).finally(() => { monzoRun = null; }); return monzoRun; }
+async function doMonzo({ full = false } = {}) {
+    const m = monzoCfg(); if (!m?.tokens) return { skipped: true };
+    const s = settings(); const rules = loadRules(); const merchants = loadMerchants(); let added = 0, updated = 0; const newIds = [];
+    try {
+        const access = await monzoAccess(m);
+        const accts = (await Monzo.call(access, '/accounts')).accounts?.filter(a => !a.closed && /^uk_retail/.test(a.type || 'uk_retail')) || [];
+        m.accounts = m.accounts || {}; m.pots = m.pots || {}; m.hooks = m.hooks || {};
+        for (const a of accts) {
+            let mine = m.accounts[a.id] && S.get('SELECT id FROM accounts WHERE id = ?', m.accounts[a.id]) ? m.accounts[a.id] : null;
+            if (!mine) { const n = addAccount({ name: accts.length > 1 ? `Monzo ${/joint/.test(a.type) ? 'joint' : 'personal'}` : 'Monzo', kind: 'current', currency: a.currency || 'GBP' }, 'box'); mine = n.id; S.run('UPDATE accounts SET source = \'monzo\', ext = ? WHERE id = ?', a.id, mine); m.accounts[a.id] = mine; }
+            const bal = await Monzo.call(access, `/balance?account_id=${encodeURIComponent(a.id)}`); if (bal.balance !== undefined) S.run('UPDATE accounts SET balance = ?, balance_at = ?, last_sync = ? WHERE id = ?', bal.balance, today(), Date.now(), mine);
+            for (const p of (await Monzo.call(access, `/pots?current_account_id=${encodeURIComponent(a.id)}`)).pots || []) {
+                if (p.deleted) continue;
+                let pa = m.pots[p.id] && S.get('SELECT id FROM accounts WHERE id = ?', m.pots[p.id]) ? m.pots[p.id] : null;
+                if (!pa) { const n = addAccount({ name: `Pot · ${p.name}`.slice(0, 60), kind: 'savings', currency: p.currency || 'GBP', source: 'manual' }, 'box'); pa = n.id; S.run('UPDATE accounts SET source = \'monzo\', ext = ? WHERE id = ?', p.id, pa); m.pots[p.id] = pa; }
+                S.run('UPDATE accounts SET balance = ?, balance_at = ?, last_sync = ? WHERE id = ?', p.balance, today(), Date.now(), pa);
+            }
+            // History: all of it the first time (in the five-minute window), then from three days before the last sync.
+            let since = full && !m.backfilled ? (a.created || '2015-01-01T00:00:00Z') : new Date((m.lastSync || Date.now()) - 3 * 864e5).toISOString(); let pages = 0;
+            for (;;) {
+                const page = (await Monzo.call(access, `/transactions?account_id=${encodeURIComponent(a.id)}&since=${encodeURIComponent(since)}&limit=100&expand[]=merchant`)).transactions || [];
+                S.tx(() => { for (const t of page) { const row = Monzo.rowOf(t); if (!row) continue; const r = upsertRow(mine, row, { s, rules, merchants }); if (r.added) { added++; newIds.push(r.id); } if (r.updated) updated++; } });
+                if (page.length < 100 || ++pages > 200) break; since = page[page.length - 1].id;
+            }
+            // A webhook per account (a nudge only; see above).
+            if (!m.hooks[a.id] && m.base) { try { const w = await Monzo.call(access, '/webhooks', { method: 'POST', form: { account_id: a.id, url: `${m.base}/hooks/finance/monzo/${m.hookSecret}` } }); if (w.webhook?.id) m.hooks[a.id] = w.webhook.id; } catch { /* webhooks are a bonus */ } }
+        }
+        if (full) m.backfilled = true; m.status = 'ok'; m.error = null; m.lastSync = Date.now();
+    } catch (e) { m.error = e.message; if (e.status === 403 && m.status === 'approve') m.error = 'Waiting for you to approve in the Monzo app.'; else if (e.status === 401) { m.status = 'error'; notify('Finance: Monzo\'s sign-in has expired. Connect it again in Finance → Accounts.', 'monzo-401'); } }
+    const cur = monzoCfg(); if (cur) { Object.assign(cur, { accounts: m.accounts, pots: m.pots, hooks: m.hooks, backfilled: m.backfilled, status: m.status, error: m.error, lastSync: m.lastSync }); saveMonzo(cur); }
+    if (added) { await afterNewLines(newIds); log({ kind: 'sync', by: 'box', what: `Monzo: ${added} new, ${updated} updated` }); }
+    return { added, updated, error: m.error };
+}
+export async function monzoHook(secret, body = {}) {
+    if (!ready()) throw httpError(404, 'Not found.'); await openDb();
+    const m = monzoCfg(); if (!m?.hookSecret || !m.tokens) throw httpError(404, 'Not found.');
+    const a = Buffer.from(String(secret || '')); const b = Buffer.from(m.hookSecret); if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw httpError(404, 'Not found.');
+    const tid = String(body?.data?.id || ''); const acc = m.accounts?.[String(body?.data?.account_id || '')];
+    if (!/^tx_[A-Za-z0-9]{6,60}$/.test(tid) || !acc) return { ignored: true };
+    // Read the transaction from Monzo itself: the webhook's own content is never trusted.
+    const t = (await Monzo.call(await monzoAccess(m), `/transactions/${tid}?expand[]=merchant`)).transaction;
+    if (!t || t.account_id !== body.data.account_id) return { ignored: true };
+    const row = Monzo.rowOf(t); if (!row) return { ignored: true };
+    const r = S.tx(() => upsertRow(acc, row));
+    if (r.added) setImmediate(() => { afterNewLines([r.id]).then(() => liveChecks(r.id)).catch(() => {}); });
+    return { ok: true, ...r };
+}
+export async function disconnectMonzo(by = 'phone') {
+    const m = monzoCfg(); if (!m) throw httpError(404, 'Not connected.');
+    try { if (m.tokens) { const access = await monzoAccess(m); for (const id of Object.values(m.hooks || {})) await Monzo.call(access, `/webhooks/${id}`, { method: 'DELETE' }).catch(() => {}); } } catch { /* best effort */ }
+    saveMonzo(null); S.run('UPDATE accounts SET source = \'import\' WHERE source = \'monzo\''); record('finance', 'source-disconnected', { by, detail: 'monzo' });
+    log({ kind: 'source', by, what: 'Monzo disconnected (its lines stay)' }); return monzoView();
+}
+
+// ---------- agent tools (bin/finance and the finance MCP server come from this one list) ----------
+import * as kit from '../kit/tools.js';
+const pounds = (v, c = 'GBP') => `${v < 0 ? '-' : ''}${c === 'GBP' ? '£' : c === 'EUR' ? '€' : c + ' '}${(Math.abs(v) / 100).toFixed(2)}`;
+const line = t => `${t.id} ${t.date}${t.time ? ' ' + t.time : ''} ${pounds(t.amount, t.currency)} ${t.name} [${t.category || 'to check'}${t.kind !== 'spend' ? `, ${t.kind}` : ''}]${t.tags?.length ? ' #' + t.tags.join(' #') : ''}`;
+kit.registerApp('finance', {
+    context(shell) { if (!shell?.cwd || !inFinance(shell.cwd)) { const e = new Error('Finance tools work from a shell in the Finance folder.'); e.status = 403; throw e; } return {}; },
+    tools: [
+        { name: 'summary', description: 'This pay period: income (pay only), spent, saved, saving objective, left to spend, spending by category, accounts.', inputSchema: kit.obj({}),
+            run: async () => { await openDb(); const o = overview(); return { period: o.period, income: o.income, spent: o.spent, saved: o.saved, objective: o.objective, left: o.left, perDay: o.perDay, categories: o.categories, accounts: o.accounts.map(a => ({ name: a.name, kind: a.kind, currency: a.currency, balance: a.balance, balanceAt: a.balanceAt })), toCheck: o.toCheck }; } },
+        { name: 'search', description: 'Find transactions (newest first, 50 a page): words, category, tag, from/to dates (YYYY-MM-DD), kind (spend, income, money_in, transfer, saving).', inputSchema: kit.obj({ q: kit.str('Words in the description'), category: kit.str('Category id'), tag: kit.str('Tag'), from: kit.str('From date'), to: kit.str('To date'), kind: kit.str('Kind'), page: kit.num('Page from 0') }),
+            run: async (c, a) => { await openDb(); const r = transactions(a); return `${r.total} found, spent ${pounds(-r.spent)} (page ${r.page + 1} of ${Math.max(1, r.pages)})\n${r.items.map(line).join('\n')}`; } },
+        { name: 'categories', description: 'The category ids and titles.', inputSchema: kit.obj({}), run: () => C.CATEGORIES.map(c => `${c.id}: ${c.title}`).join('\n') },
+        { name: 'to_check', description: 'Merchants nobody has placed yet, most frequent first, with an example description.', inputSchema: kit.obj({ limit: kit.num('How many (up to 200)') }),
+            run: async (c, a) => { await openDb(); return toCheck(a.limit || 50).map(m => `${m.merchant} (${m.count}×, ${pounds(-m.total)}): ${m.example}`).join('\n') || 'Nothing to check.'; } },
+        { name: 'place_merchant', description: 'Put every line from a merchant (its key from to_check) in a category, and remember it for new lines. Only when you are confident; otherwise leave it for the person.', inputSchema: kit.obj({ merchant: kit.str('Merchant key'), category: kit.str('Category id') }, ['merchant', 'category']),
+            run: async (c, a) => { await openDb(); const r = learnMerchant(a.merchant, a.category, 'agent'); return `${r.updated} lines placed; ${r.toCheck} left to check.`; } },
+        { name: 'tag', description: 'Set the tags on one transaction (replaces them): people, events, trips, e.g. ["with-sam", "birthday"].', inputSchema: kit.obj({ id: kit.str('Transaction id'), tags: kit.arr('Tags') }, ['id', 'tags']),
+            run: async (c, a) => { await openDb(); const r = setTags(a.id, a.tags, 'agent'); return `Tags: ${r.tags.map(t => '#' + t).join(' ') || 'none'}`; } },
+        { name: 'patterns', description: 'Nights out (per night, per month, the usual night, tonight), trips abroad (per-day spend, in the local currency too), repeats and subscriptions, and when spending happens.', inputSchema: kit.obj({}),
+            run: async () => { await openDb(); const p = patterns(); return { nights: { usualNight: p.nights.avgNight, perMonth: p.nights.perMonth, tonight: p.nights.tonight, recent: p.nights.nights.slice(0, 8), months: p.nights.months }, trips: p.trips, repeats: p.repeats, lateWeekendShare: p.when.lateWeekendShare }; } },
+        { name: 'plans', description: 'The person\'s plans: budgets, savings goals, pay-later agreements and finished records.', inputSchema: kit.obj({}), run: async () => { await openDb(); return plans(); } },
+        { name: 'bills', description: 'Bills due in the next 60 days (predicted from repeat payments and bill notices), and any account that will be short.', inputSchema: kit.obj({}), run: async () => { await openDb(); const b = billsView(); return { due: b.due.filter(x => !x.paid).map(x => ({ name: x.name, date: x.date, amount: x.amount, varies: x.varies })), shortfalls: b.shortfalls }; } },
+        { name: 'limits', description: 'Limits with spent, forecast and state, and the pay period forecast.', inputSchema: kit.obj({}), run: async () => { await openDb(); const l = limits(); return { period: l.period, forecast: { spent: l.forecast.spent, usual: l.forecast.usual, bills: l.forecast.bills, total: l.forecast.forecast }, limits: l.limits }; } },
+        { name: 'investments', description: 'Investments: total value, what was paid in, the mix (funds, stocks, crypto, cash), each holding, the value over time, and the strategy checks (emergency fund, card balances, ISA allowance, fees, concentration). Information only: never tell the person to buy or sell a specific product.', inputSchema: kit.obj({}),
+            run: async () => { await openDb(); const v = investView(); return { value: v.value, paidIn: v.cost, change: v.change, changePct: v.changePct, mix: v.mix, holdings: v.holdings.map(h => ({ name: h.name, kind: h.kind, value: h.value, cost: h.cost, wrapper: h.wrapper })), checks: v.strategy.checks, isaUsed: v.strategy.isaUsed, note: 'Capital is at risk; past changes do not predict future ones.' }; } },
+        { name: 'what_if', description: 'An illustration: monthly saving (pence) for some years at 2%, 5% and 7% a year, optionally from a starting amount. Not a forecast.', inputSchema: kit.obj({ monthly: kit.num('Pence a month'), years: kit.num('Years'), start: kit.num('Starting amount in pence') }, ['monthly', 'years']), run: (c, a) => whatIf(a) },
+        { name: 'chat_reply', description: 'Your answer in the Finance chat (once per message). Optionally a plan card for the person to confirm: kind budget (start, end dates), goal (amount, monthly, end) or paylater (provider, instalments, every, first). Amounts in pence.', inputSchema: kit.obj({ text: kit.str('Your answer, plain and short, amounts in pounds'), plan: kit.obj({ kind: kit.str('budget | goal | paylater'), name: kit.str('Name'), amount: kit.num('Amount in pence'), start: kit.str('YYYY-MM-DD'), end: kit.str('YYYY-MM-DD'), monthly: kit.num('Monthly saving in pence (goal)'), provider: kit.str('Pay-later provider'), instalments: kit.num('Number of instalments'), every: kit.str('month | fortnight | week'), first: kit.str('First payment date') }) }, ['text']),
+            run: async (c, a) => { await openDb(); const plan = a.plan && a.plan.kind && a.plan.name && Number(a.plan.amount) > 0 ? a.plan : null; Agent.say('agent', a.text, plan ? { plan } : {}); Agent.done('chat', { summary: 'answered' }); return plan ? 'Sent, with a plan card for them to confirm.' : 'Sent.'; } },
+        { name: 'save_receipt', description: 'An order confirmation read in email: merchant, date (YYYY-MM-DD), total in pence, item names, order ref. Matched to the card payment by amount and date.', inputSchema: kit.obj({ merchant: kit.str('Shop'), date: kit.str('Order date'), total: kit.num('Total in pence'), items: kit.arr('Item names'), ref: kit.str('Order number') }, ['merchant', 'date', 'total']),
+            run: async (c, a, by) => { await openDb(); const r = saveReceipt(a, by); return r.duplicate ? 'Already saved.' : r.matched ? 'Saved and matched to the card payment.' : 'Saved; no matching payment yet (it is matched when one arrives).'; } },
+        { name: 'save_bill_notice', description: 'A bill notice read in email: who from, a name, and every due date with its amount in pence (e.g. council tax instalments).', inputSchema: kit.obj({ merchant: kit.str('Who it is from, as it shows on the bank statement if you can tell'), name: kit.str('A short name, e.g. Council tax 2027/28'), dates: kit.arr('Due dates', kit.obj({ date: kit.str('YYYY-MM-DD'), amount: kit.num('Pence') })) }, ['merchant', 'dates']),
+            run: async (c, a, by) => { await openDb(); const r = saveBillNotice(a, by); return `Saved ${r.payments} payments.`; } },
+        { name: 'save_paylater', description: 'A pay-later agreement read in email: provider, a name (what was bought), and the instalments (date, amount in pence, paid).', inputSchema: kit.obj({ provider: kit.str('klarna | clearpay | paypal | zilch | laybuy'), name: kit.str('What was bought'), instalments: kit.arr('Instalments', kit.obj({ date: kit.str('YYYY-MM-DD'), amount: kit.num('Pence'), paid: kit.bool('Already paid') })) }, ['provider', 'instalments']),
+            run: async (c, a, by) => { await openDb(); const r = savePaylater(a, by); return r.duplicate ? 'Already saved.' : `Saved with ${r.instalments} instalments.`; } },
+        { name: 'connectors', description: 'Say which mail connector you have (Gmail, Outlook) or that you have none.', inputSchema: kit.obj({ mail: kit.bool('A mail connector is available'), which: kit.str('Its name') }, ['mail']),
+            run: async (c, a) => { await openDb(); Agent.setConnectors(a); return a.mail ? 'Noted.' : 'Noted: the person will be asked to connect one in the Claude app.'; } },
+        { name: 'job_progress', description: 'Where you have got to in a long job (categorise or email): a cursor (for email, the last date finished) and a note.', inputSchema: kit.obj({ job: kit.str('categorise | email'), cursor: kit.str('Where you are'), note: kit.str('A short note') }, ['job']),
+            run: async (c, a) => { await openDb(); if (!['categorise', 'email'].includes(a.job)) throw httpError(400, 'job: categorise or email.'); Agent.progress(a.job, a); return 'Saved.'; } },
+        { name: 'job_done', description: 'Finish a job (categorise or email) with a one-line summary.', inputSchema: kit.obj({ job: kit.str('categorise | email'), summary: kit.str('What you did') }, ['job']),
+            run: async (c, a) => { await openDb(); if (!['categorise', 'email'].includes(a.job)) throw httpError(400, 'job: categorise or email.'); Agent.done(a.job, a); log({ kind: 'agent', by: 'agent', what: `${a.job}: ${clip(a.summary, 200)}` }); return 'Done.'; } },
+    ],
+});

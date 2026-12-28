@@ -1,0 +1,96 @@
+// Categories, merchant names and the cheap categoriser. Order of precedence for each line:
+//   1. the person's rules (and agent rules they accepted)  2. the merchant table (learned: "this merchant is X")
+//   3. built-in keywords  4. nothing → "to check" (an agent or the person decides, and the answer becomes a merchant rule)
+export const CATEGORIES = [
+    { id: 'groceries', title: 'Groceries', icon: 'package' },
+    { id: 'eating-out', title: 'Eating out', icon: 'zap' },
+    { id: 'nights-out', title: 'Nights out', icon: 'zap' },
+    { id: 'transport', title: 'Transport', icon: 'globe' },
+    { id: 'travel', title: 'Travel', icon: 'globe' },
+    { id: 'bills', title: 'Bills', icon: 'clock' },
+    { id: 'housing', title: 'Rent and housing', icon: 'home' },
+    { id: 'subscriptions', title: 'Subscriptions', icon: 'refresh' },
+    { id: 'shopping', title: 'Shopping', icon: 'package' },
+    { id: 'entertainment', title: 'Entertainment', icon: 'play' },
+    { id: 'health', title: 'Health and fitness', icon: 'activity' },
+    { id: 'personal', title: 'Personal care', icon: 'user' },
+    { id: 'gifts', title: 'Gifts and charity', icon: 'package' },
+    { id: 'education', title: 'Education', icon: 'file-text' },
+    { id: 'cash', title: 'Cash', icon: 'anchor' },
+    { id: 'fees', title: 'Fees and interest', icon: 'info' },
+    { id: 'pay-later', title: 'Pay later', icon: 'clock' },
+    { id: 'saving', title: 'Saving', icon: 'anchor' },
+    { id: 'investing', title: 'Investing', icon: 'activity' },
+    { id: 'income', title: 'Income', icon: 'briefcase' },
+    { id: 'money-in', title: 'Money in', icon: 'user' },
+    { id: 'transfer', title: 'Transfers', icon: 'refresh' },
+    { id: 'other', title: 'Other', icon: 'more_h' },
+];
+export const CAT_IDS = new Set(CATEGORIES.map(c => c.id));
+// Categories that are not spending (they never count towards spent, limits or the forecast).
+export const NOT_SPEND = new Set(['income', 'money-in', 'transfer', 'saving', 'investing']);
+
+// Card-network noise in front of or behind the merchant name.
+const PREFIX = /^(crv\*|curve\*|sq \*|sq\*|sumup \*|sumup\*|zettle_\*|ztl\*|iz \*|izettle\*|paypal \*|pp\*|sp \*|tst\* |gpay \*|apple pay |card payment to |card purchase |pos |visa |contactless |cnp |debit card |purchase |payment to |bill payment to |direct debit to |dd |so |standing order to |faster payment to |fps |to |from )+/i;
+export function merchantKey(raw) {
+    let s = String(raw || '').toLowerCase();
+    s = s.replace(PREFIX, '');
+    s = s.replace(/\b(on|at)\s+\d{1,2}[ /-]\w{3,9}([ /-]\d{2,4})?\b.*$/, '')     // "on 12 Jan" and the rest
+        .replace(/\b\d{2}[/.-]\d{2}([/.-]\d{2,4})?\b.*$/, '')                     // trailing dates
+        .replace(/\b(gb|gbr|uk|london|manchester|leeds|sheffield|birmingham|glasgow|edinburgh|bristol|liverpool)\b.*$/, '')
+        .replace(/\*[\w-]+/g, '').replace(/[#]\s?\d+/g, '').replace(/\b(ref|reference)\b.*$/, '')
+        .replace(/\d{3,}/g, ' ').replace(/[^a-z&' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s.split(' ').slice(0, 4).join(' ') || String(raw || '').toLowerCase().slice(0, 30).trim();
+}
+export const merchantName = key => String(key || '').replace(/\b\w/g, c => c.toUpperCase());
+// Curve and similar: the real card is underneath.
+export const viaWrapper = raw => /^(crv\*|curve\*)/i.test(String(raw || '').trim());
+
+const KW = [
+    ['groceries', /\b(tesco|sainsbury|asda|aldi|lidl|morrisons|waitrose|co-?op|coop|iceland|m&s food|marks ?& ?spencer food|ocado|farmfoods|spar|londis|budgens|nisa|heron foods|costcutter|one stop|premier stores|whole foods|grocer|supermarket|food ?store)\b/],
+    ['nights-out', /\b(bar|pub|inn|tavern|arms|brewdog|wetherspoon|spoons|nightclub|club|cocktail|brewery|taproom|tap room|lounge|wine bar)\b/],
+    ['eating-out', /\b(restaurant|cafe|caff|coffee|costa|starbucks|pret|greggs|mcdonald|kfc|nando|burger|pizza|domino|papa john|subway|leon|wagamama|itsu|deliveroo|just eat|uber ?eats|five guys|chipotle|bakery|kitchen|grill|diner|noodle|sushi|kebab|chippy|fish & chips|tortilla|wasabi|pasty|bistro|eatery|takeaway)\b/],
+    ['transport', /\b(tfl|transport for london|trainline|national rail|lner|avanti|northern rail|crosscountry|gwr|southern rail|thameslink|uber(?! ?eats)|bolt|freenow|addison lee|taxi|cab|stagecoach|first bus|arriva|national express|megabus|shell|bp|esso|texaco|petrol|fuel|parking|ringgo|paybyphone|ncp|dvla|toll|metro|tram)\b/],
+    ['travel', /\b(ryanair|easyjet|jet2|british airways|wizz|tui|airbnb|booking\.?com|expedia|hotels?\.?com|premier inn|travelodge|hilton|marriott|hostel|airport|eurostar|hotel)\b/],
+    ['housing', /\b(rent|letting|lettings|landlord|estate agent|mortgage|openrent|property)\b/],
+    ['bills', /\b(council tax|council|water|thames water|severn trent|yorkshire water|united utilities|octopus|british gas|edf|e\.?on|ovo|scottish power|so energy|bulb|energy|electric|gas|virgin media|bt group|\bbt\b|sky digital|sky uk|plusnet|talktalk|hyperoptic|community fibre|ee limited|\bee\b|vodafone|o2|three|giffgaff|tesco mobile|lebara|tv licen[cs]e|insurance|aviva|admiral|direct line)\b/],
+    ['subscriptions', /\b(netflix|spotify|disney|apple\.com\/bill|itunes|amazon prime|prime video|youtube|google (storage|one|play)|icloud|now tv|dazn|audible|patreon|chatgpt|openai|anthropic|claude\.ai|github|microsoft 365|adobe|notion|dropbox|duolingo|xbox game pass|playstation plus)\b/],
+    ['shopping', /\b(amazon|amzn|ebay|argos|asos|boohoo|zara|h&m|primark|next retail|john lewis|currys|ikea|b&q|wilko|the range|tk ?maxx|sports direct|jd sports|uniqlo|etsy|shein|temu|vinted|apple store|game retail|waterstones|whsmith|boots(?! pharm))\b/],
+    ['entertainment', /\b(cinema|odeon|cineworld|vue|everyman|steam|playstation|nintendo|xbox|ticketmaster|eventbrite|see tickets|dice\.fm|skiddle|bowling|hollywood bowl|tenpin|escape room|theatre|museum|gallery|concert|festival|golf)\b/],
+    ['health', /\b(gym|puregym|the gym group|david lloyd|nuffield|pharmacy|chemist|boots pharm|superdrug pharm|dentist|optician|specsavers|nhs|physio|vitamin|holland & barrett)\b/],
+    ['personal', /\b(barber|hairdresser|salon|beauty|nails|spa)\b/],
+    ['gifts', /\b(charity|donation|justgiving|gofundme|moonpig|funky pigeon|card factory|interflora|oxfam|red cross)\b/],
+    ['education', /\b(university|college|school|course|udemy|coursera|tuition|student loan)\b/],
+    ['cash', /\b(atm|cash withdrawal|cashpoint|link atm|cash machine)\b/],
+    ['fees', /\b(interest charge|fee|overdraft|late payment|charge for|non-sterling|foreign transaction|annual fee)\b/],
+    ['pay-later', /\b(klarna|clearpay|laybuy|paypal pay in|pay in 3|zilch|afterpay)\b/],
+    ['saving', /\b(plum|moneybox|chip\b|savings?|isa transfer|round ?up|vault|pot\b|space\b)\b/],
+    ['investing', /\b(trading ?212|vanguard|hargreaves|aj bell|freetrade|nutmeg|wealthify|interactive investor|coinbase|kraken|binance|crypto)\b/],
+];
+// Built-in guess from the description (and, for a few, the time of day). Returns { category, confidence } or null.
+export function builtIn(raw, { time = null, amount = 0 } = {}) {
+    const s = String(raw || '').toLowerCase();
+    for (const [cat, re] of KW) if (re.test(s)) {
+        // A pub or bar before 17:00 is more likely lunch.
+        if (cat === 'nights-out' && time && Number(time.slice(0, 2)) < 17 && Number(time.slice(0, 2)) >= 6) return { category: 'eating-out', confidence: 0.6 };
+        if (cat === 'transport' && amount > 0) continue;
+        return { category: cat, confidence: cat === 'saving' ? 0.6 : 0.75 };
+    }
+    return null;
+}
+// A person's or agent's rule: { match (text, or /regex/), field: 'raw'|'merchant', category, tags[], kind }.
+export function ruleMatches(rule, t) {
+    const hay = String(rule.field === 'merchant' ? t.merchant || '' : t.raw || '').toLowerCase();
+    const m = String(rule.match || '');
+    if (m.length > 2 && m.startsWith('/') && m.lastIndexOf('/') > 0) { try { return new RegExp(m.slice(1, m.lastIndexOf('/')), m.slice(m.lastIndexOf('/') + 1).replace(/[^imu]/g, '') || 'i').test(hay); } catch { return false; } }
+    return hay.includes(m.toLowerCase());
+}
+// The whole decision for one line. rules sorted by priority (highest first); merchants: Map key → { category, tags }.
+export function classify(t, rules, merchants) {
+    for (const r of rules) if (ruleMatches(r, t)) return { category: r.category || null, tags: r.tags || [], kind: r.kind || null, by: r.origin === 'agent' ? 'agent-rule' : 'rule', confidence: 1 };
+    const m = merchants.get(t.merchant);
+    if (m?.category) return { category: m.category, tags: m.tags || [], kind: null, by: 'merchant', confidence: 0.95 };
+    const b = builtIn(t.raw, t);
+    if (b) return { ...b, tags: [], kind: null, by: 'built-in' };
+    return { category: null, tags: [], kind: null, by: null, confidence: 0 };
+}

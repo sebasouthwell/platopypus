@@ -245,6 +245,7 @@ ln -sf "$APP_DIR/bin/lab-mcp" /usr/local/bin/lab-mcp
 ln -sf "$APP_DIR/bin/plato-mcp" /usr/local/bin/plato-mcp
 ln -sf "$APP_DIR/bin/plato-tool" /usr/local/bin/plato-tool
 ln -sf "$APP_DIR/bin/jobhunt" /usr/local/bin/jobhunt
+ln -sf "$APP_DIR/bin/finance" /usr/local/bin/finance
 ln -sf "$APP_DIR/bin/handoff" /usr/local/bin/handoff
 ln -sf "$APP_DIR/bin/task" /usr/local/bin/task
 ln -sf "$APP_DIR/bin/paper-build" /usr/local/bin/paper-build

@@ -76,6 +76,17 @@ Design reference: `web/design/mockup.html` (served at `/design/mockup.html` on a
   what they gave you.
 - **Scratch shells** — "Quick task" on Home (or the Scratch toggle in New shell) starts an agent in a temporary folder
   under `~/scratch` that is deleted when the shell ends: for one-off jobs you don't want to tidy up after.
+- **Apps** — optional parts added from the Apps tab: Research, Security Lab, Conspiracy, Job Hunt and **Finance**, a
+  money console that only reads. Finance takes statements (CSV, OFX, QIF), Starling and Monzo live (signed or
+  re-read webhooks), a Google Sheet bank feed, Apple Pay taps and read-only investment keys (Trading 212, Kraken,
+  Coinbase). It sorts spending into categories and your own #tags, keeps pay as the only income, and works out what
+  is left until payday after bills, plans and a saving objective. It predicts bills (council tax's skipped months
+  included), tracks limits with a forecast, finds patterns (nights out, trips abroad), keeps plans, and has
+  investments with strategy checks. Agents can chat, ask quick check-in questions and read receipts from email;
+  they never see the ledger or the keys. docs/FINANCE.md.
+- **Shortcuts** — More → Shortcuts: iPhone Shortcuts for anything apps offer (log an Apple Pay payment, how much is
+  left, what is running, start a task). Each Shortcut has its own token, good only for its own actions; the steps
+  to build it are written out, or an agent designs one from a description. docs/SHORTCUTS.md.
 - **More** — box health, AI agents (install state, sign-in, Claude profiles, Remote Control), GitHub (connect,
   clone, SSH key), Security (passkeys, password, two-step codes, signed-in devices), sign out.
 

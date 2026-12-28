@@ -53,6 +53,15 @@ export const CATALOG = [
         ready: async () => false,                 // only added from the Apps tab
         hasData: () => { try { return fs.readdirSync(path.join(config.root, 'Jobs')).length > 0; } catch { return false; } },
     },
+    {
+        id: 'finance', title: 'Finance', icon: 'activity',
+        blurb: 'A money console: import statements or connect a bank, and it sorts spending into categories and your own tags, works out what is left until payday after bills and your saving objective, and keeps everything on this box. Read-only: it never moves money.',
+        installs: ['Nothing extra (the ledger uses the SQLite built into Node)'],
+        size: 'under 1 MB', time: 'a few seconds',
+        command: () => ['node', [path.resolve(here, '..', '..', 'bin', 'finance'), 'setup']],
+        ready: async () => false,                 // only added from the Apps tab
+        hasData: () => { try { return fs.existsSync(path.join(config.root, 'Finance', 'ledger.sqlite')); } catch { return false; } },
+    },
 ];
 
 const jobs = new Map();   // id → { running, started, code, finished }

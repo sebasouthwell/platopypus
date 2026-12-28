@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// finance: the Finance tools from a shell (the same tools agents get over MCP; run `finance --help`).
+// `finance setup` (run by Apps → Finance) creates the Finance folder and its ledger.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (process.argv[2] === 'setup') {
+    process.removeAllListeners('warning');
+    const F = await import(path.join(here, '..', 'server', 'lib', 'finance', 'index.js'));
+    await F.setup({ open: false }); console.log(`Finance is ready in ${F.ROOT}.`);
+    console.log('Next: in the app, pick your payday and saving objective, add an account and import a statement (CSV, OFX or QIF).');
+    process.exit(0);
+}
+const r = spawnSync(process.execPath, [path.join(here, 'plato-tool'), 'finance', ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, PLATO_TOOL_AS: 'finance' } });
+process.exit(r.status ?? 1);

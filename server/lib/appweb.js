@@ -29,7 +29,7 @@ function filePlace(rel) {
     if (rel === undefined || rel === null || rel === '') return 'outside';
     let abs; try { abs = files.resolveInRoot(String(rel)); } catch (e) { throw httpError(e.status || 400, 'bad_input', e.message); }
     let real = abs; try { real = fs.realpathSync(abs); } catch { /* new path */ }
-    if (within(real, FORBIDDEN()) || /(^|\/)(vault\.key|box\.key|token|security\.json|auth-sessions\.json|devices\.json|id_[a-z0-9]+|\.env)$/.test(real)) throw httpError(403, 'scope', 'That path is not reachable from the app.');
+    if (within(real, FORBIDDEN()) || /(^|\/)(vault\.key|box\.key|token|security\.json|auth-sessions\.json|devices\.json|id_[a-z0-9]+|\.env)$/.test(real) || /\/Finance\/(ledger\.sqlite|imports(\/|$))/.test(real)) throw httpError(403, 'scope', 'That path is not reachable from the app.');
     return within(real, WORK()) ? 'ok' : 'outside';
 }
 function wholeFolderSafe(rel) {
@@ -161,6 +161,16 @@ const ROWS = [
     ['POST', /^\/api\/git\/(init|commit|push|pull|publish)$/, ctx => { fileRule('act', ['path'])(ctx); return 'confirm'; }],
     ['POST', /^\/api\/git\/clone$/, ctx => { fileRule('act', ['dest'])(ctx); return 'confirm'; }],
     ['GET', /^\/api\/github\/(account|repos|sshkey)$/, 'read'],
+    // Shortcuts: reading is plain; creating, rotating or deleting one (a token) needs confirm; the designer is a plain change.
+    ['GET', /^\/api\/shortcuts(\/design)?$/, 'read'],
+    ['POST', /^\/api\/shortcuts\/design$/, 'act'],
+    ['POST', /^\/api\/shortcuts(\/s[0-9a-f]{8}\/(delete|rotate))?$/, 'confirm'],
+    // Finance: reads, imports and categorising are plain changes; removing an account or undoing an import needs confirm.
+    ['GET', /^\/api\/finance(\/(accounts|imports|tx|tx\/t[0-9a-f]{8}|check|rules|tags|income|log|sources|limits|bills|patterns|plans|daily|chat|agent|checkins|shortcut|invest|invest\/whatif))?$/, 'read'],
+    ['POST', /^\/api\/finance\/(limits|limits\/l[0-9a-f]{8}|bills\/refresh|bills\/b[0-9a-f]{8}|alerts|sources\/starling\/sync|sources\/sheet\/sync|sources\/sheet\/tabs|plans|plans\/p[0-9a-f]{8}|chat|chat\/m[0-9a-f]{8}\/(confirm|dismiss)|checkins\/c[0-9a-f]{8}|shortcut\/cards|sources\/monzo\/sync|invest\/sync|invest\/settings|invest\/holdings|invest\/holdings\/h[0-9a-f]{8})$/, 'act'],
+    ['POST', /^\/api\/finance\/(sources\/starling|sources\/starling\/webhook-key|sources\/starling\/disconnect|sources\/sheet|sources\/sheet\/disconnect|limits\/l[0-9a-f]{8}\/delete|plans\/p[0-9a-f]{8}\/delete|chat\/clear|agent\/categorise|agent\/email|sources\/monzo|sources\/monzo\/disconnect|invest\/(t212|kraken|coinbase)|invest\/(t212|kraken|coinbase)\/disconnect|invest\/holdings\/h[0-9a-f]{8}\/delete)$/, 'confirm'],
+    ['POST', /^\/api\/finance\/(setup|settings|accounts|accounts\/a[0-9a-f]{8}|preview|import|tx\/t[0-9a-f]{8}\/(category|tags|note)|merchant|rules)$/, 'act'],
+    ['POST', /^\/api\/finance\/(accounts\/a[0-9a-f]{8}\/delete|imports\/i[0-9a-f]{8}\/undo|rules\/r[0-9a-f]{8}\/delete)$/, 'confirm'],
 ];
 // rule for a request, or null (not bridged). ctx: { query: URLSearchParams, body }
 export async function rule(method, p, ctx) {

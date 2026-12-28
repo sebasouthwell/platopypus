@@ -1201,6 +1201,130 @@ phone's Update button. Mechanism:
   changed during a run are listed apart from the run's own (apt's history log). The default schedule moves from 06:00
   to 07:30, clear of Ubuntu's daily upgrade; a schedule you saved is kept.
 
+- **2.37.0**: **Finance**, a new app (Apps tab): a money console that stays on the box and only reads. Phase one of
+  the plan in `docs/FINANCE.md`: statement import (CSV with a column mapping that is guessed, shown, and saved per
+  account; OFX; QIF), manual accounts, built-in categories, a learned merchant table ("place this merchant" covers
+  every line, now and later), rules (text → category and/or #tags), free-form #tags on any line, transfers between
+  your own accounts paired (money moved into a savings or investment account counts as saving), and the pay cheque as
+  the only income (other credits are "money in" and never count). Overview: left to spend until payday after the
+  monthly saving objective, the pay period's spending line, saving progress, accounts, spending by category. Payday
+  is set at setup: last working day (England and Wales bank holidays from gov.uk, cached), a set date, or the last
+  given weekday. Re-importing a statement never doubles lines; an import can be undone.
+  State: everything lives in `/Finance` (`.platopypus/finance.json`, `ledger.sqlite`, `imports/`, `log.jsonl`),
+  created when the app is added; nothing existing changes. The ledger uses Node's built-in SQLite (it prints an
+  experimental warning once), is opened only by the server, and is mode 0600; `Finance/ledger.sqlite*` and
+  `Finance/imports` are refused by every file route, zips and the app bridge. New `bin/finance` (linked as
+  `finance`): `finance setup`, and `plato-tool finance` tools for agents (summary, search, to_check, place_merchant,
+  tag). App bridge: Finance reads are `read`, imports and categorising `act`, removing an account, undoing an import
+  or a rule `confirm`.
+
+- **2.38.0**: Finance, phase two. **Starling Bank** as a live source: a personal access token (read scopes only;
+  kept encrypted with the box's Vault key in `/Finance/.platopypus/sources.json`, mode 0600, used only by the server
+  and never put in a shell's environment) lists the accounts (a euro account becomes its own account), Spaces show as
+  accounts with their balance (a savings goal is savings), and history loads in one-year windows (Starling's limit)
+  with a checkpoint after each. Personal tokens get 1000 calls a day: Finance spends at most 600, checks twice a day
+  and when the page opens (at most every 15 minutes). **V2 webhooks** at `/hooks/finance/starling` (Starling posts to
+  `…/feed-item`): each is verified with the webhook's public key (SHA512withRSA, header `X-Hook-Signature`) before
+  anything is read; unsigned, wrongly signed, changed, repeated or stale events are refused and wrong signatures
+  audited; bodies over 64 KB are refused. A pending line that settles is updated, a declined or reversed one removed.
+  **Exchange rates** (ECB daily, through Frankfurter): foreign-currency lines convert at their day's rate; balances
+  show in pounds too. **Bills** predicted from repeat payments (monthly, four-weekly, fortnightly, weekly, yearly),
+  learning months a bill skips (council tax: none in February and March); everyday spending only counts when the amount
+  barely changes; "Not a bill" hides one. **Limits** on a category, a #tag or the whole period, plus the saving
+  objective; each has a forecast (spent so far, the usual spending from here to payday over the last three pay
+  periods, and bills still due). "Left to spend" now also sets aside bills still due before payday, and an account
+  that will be short for a bill is flagged. **Alerts**: a new alert kind, Finance (on by default): limits near or
+  passed, an account short for a bill, a bank connection that stopped, and, if turned on in Finance, each live payment
+  over an amount. Each fires once per limit, state and pay period.
+  State: the ledger gains tables `fx`, `limits`, `bills`, `hook_events`, `sent` and an `ext` column on accounts
+  (made on first open; nothing else changes). nginx: a `/hooks/` location (64 KB bodies, its own rate limit zone
+  `plato_hook`), rendered by the installer on update. App bridge: reading bills, limits and sources is `read`;
+  changing limits, bills and alerts is `act`; connecting or disconnecting Starling and removing a limit `confirm`.
+
+- **2.39.0**: Finance, phase three. **Patterns**: nights out (evenings with bars or clubs plus late food and taxis that
+  night, a payment after midnight counting for the night before; per night, per month, the usual night, and a running
+  "tonight"), trips abroad (runs of foreign-currency or abroad spending, with a per-day figure in the local currency),
+  repeats (subscriptions and other repeat payments, their monthly cost, new ones), and spending by weekday and hour.
+  **Plans**: a budget for an evening or dates (payments in its window in the going-out categories are tagged to it),
+  a savings goal (target, monthly amount, date, "at this rate" when it falls behind), and a pay-later agreement
+  (instalments marked paid when a matching payment to the provider shows up; unpaid ones count as bills in "left to
+  spend", the forecast and shortfalls); finished plans stay as records. Every plan has a #tag. **Google Sheet source**
+  for bank-feed services that write into your own sheet (GetBankFeed and similar; one tab per account, Date /
+  Description / Money Out / Money In / Balance): read-only through a Google service account you share the sheet with
+  (key kept encrypted like other source keys), each tab mapped to an account or skipped, read every 3 hours and when
+  Finance opens; re-reading never doubles lines. **Alerts** (kind Finance, each switchable): unusual spending (somewhere
+  new over £50, or about three times the usual at a regular place; only lines from the last three days), a repeat
+  payment going up, a night-out pace alert (more than £30 in an hour on a night out, live bank only), and an optional
+  daily summary at a set hour. The Finance check now runs hourly (light): Starling at most every 12 hours, a sheet
+  every 3 hours.
+  State: the ledger gains a `plans` table and a `country` column on lines (made on first open).
+
+- **2.40.0**: Finance, phase four: agents. **Chat**: ask about your money or say what you are planning ("bowling
+  tonight", "a holiday in May"); a one-shot agent answers from your own figures (sizing a plan from your usual night
+  out or your per-day spend on trips) and can offer a plan card, which is only saved when you confirm it. **Agent
+  jobs**: sort the lines Finance could not place, and read email for order confirmations (matched to their card
+  payments, so a line shows what was bought), bill notices (exact due dates and amounts, e.g. council tax's ten
+  instalments) and pay-later agreements (with their instalments). Email is read only through the agent's own mail
+  connector (Gmail or Outlook from the Claude app); without one, Finance asks you to connect it there. Jobs keep their
+  place: one that stops before finishing (often a usage limit) is paused and carries on later by itself from where it
+  got to. **Check-ins**: after a night well over your usual, or a recent order that may have been a present, one quick
+  question (tap an answer or skip; never more than three open); answers become #tags on the lines and a record of the
+  night. Finance agents run one-shot as the agent user in `/Finance` with the finance tools only (new session kind
+  `finance`; MCP `plato-mcp finance`); they read `/Finance/.platopypus/finance.md` (editable: AI prompts → Finance
+  brief) and cannot read the ledger, keys, chat, statements or log (all the service's own, 0600). The Finance folder can
+  never be made agent-ready (group-writable) as a whole.
+  State: the ledger gains a `receipts` table and a `dates` column on bills (made on first open); `/Finance/.platopypus`
+  gains `chat.json`, `checkins.json` and `agent/*.json`.
+
+- **2.41.0**: **Shortcuts** (More → Shortcuts): iPhone Shortcuts for anything on the box. Apps register Shortcut
+  actions once (`server/lib/kit/shortcuts.js`, like agent tools): Finance "Log an Apple Pay payment" and "How much is
+  left until payday", Box "What is running", Tasks "Start a task" and "Get a task result". Each Shortcut you create gets
+  its own token (`sc_…`, shown once, kept as a hash in `state/shortcuts.json`, 0600) that can call only that
+  Shortcut's actions, at `/hooks/shortcut/<app>.<action>` (Bearer; JSON in, text or JSON out; 30 calls a minute;
+  refusals audited); a new token replaces the old one, deleting a Shortcut stops its token at once. Apple installs
+  Shortcut files only when a Mac signed them, so the page writes out the exact steps (trigger: Apple Pay / a button,
+  Siri or the Action button / a time / arriving / leaving; each action with its fields; copy on tap) and shows a QR
+  code to open the box on the phone. **Designer**: describe a Shortcut and a one-shot agent (agent user, scratch
+  folder, new session kind `shortcuts`, tools `list_actions`, `list_triggers`, `propose_shortcut` only) picks from the
+  registered actions; you check the proposal and create it; the steps always come from the actions' own templates.
+  **Finance, phase five**: Apple Pay taps land in Finance the moment you pay (an "Apple Pay taps" account, pending),
+  so night-out pace alerts work for any card in Wallet; when the bank's own line arrives (webhook, sheet or import)
+  the tap folds into it (tags, time and receipt carried over), so nothing counts twice; each Wallet card can be tied
+  to an account (or "any" for card wrappers like Curve). Finance → Settings makes the two Shortcuts in a tap. The
+  phone app gets two change-driven surfaces, `finance` (left to spend, per day, payday, saving, warnings) and
+  `finance/tonight` (tonight's total, the last hour, the usual night, what is left of the nights-out limit), for a
+  Live Activity.
+
+- **2.42.0**: Finance, phase six: **Invest**. Holdings from read-only keys: Trading 212 (Invest and Stocks ISA; API key
+  and secret, account and portfolio scopes; at most one call every 5 s) and Kraken ("Query Funds" only; balances valued
+  at Kraken's pound prices), and holdings added by hand (a workplace pension, a savings app, a fund elsewhere). Keys are
+  kept encrypted like the bank's and used only by the server; nothing can place an order, move or withdraw. Value now
+  against what was paid in, the mix (funds, shares, crypto, cash, pension), each holding with its account type (ISA,
+  Lifetime ISA, SIPP, general) and yearly fee, and a value-over-time line (one snapshot a day). **Strategy**: checks
+  against your own numbers and common rules of thumb: emergency fund in months of essential spending, credit card
+  balances, the ISA allowance used this tax year (payments you point it at, plus amounts added elsewhere), fees a
+  year, and how much rides on a single holding or on crypto; plus a what-if (a monthly amount for some years at 2%, 5%
+  and 7%). Information, not advice: it never says what to buy or sell, and says capital is at risk. Agents get
+  `investments` and `what_if` tools. Investments are read every 6 hours.
+  State: the ledger gains `holdings` and `inv_snap` tables (made on first open).
+
+- **2.43.0**: Finance additions. **Monzo** (your own confidential OAuth client from developers.monzo.com): Finance
+  sends you to Monzo's sign-in and back to `/oauth/finance-monzo` (signed in to PlatOpypus, state checked), waits for
+  your approval in the Monzo app and then loads the full history at once (Monzo allows that only in the first minutes);
+  pots become savings accounts and moves into them count as saving; a webhook per account at a secret address is only
+  a nudge: the transaction is read back from Monzo with Finance's own token, never taken from the webhook. Tokens
+  refresh by themselves; a catch-up runs every 6 hours. **Coinbase** as an investment source (a CDP key with view
+  permission; ES256 or Ed25519 keys; valued at Coinbase's pound prices). **Plans in "left to spend"**: what is left of
+  budgets you confirmed, and savings goals' monthly amounts beyond the saving objective, are set aside, and budgets
+  count in the forecast. **Net total** on Overview (foreign money at today's rate), with investments alongside. **Live
+  page**: the Finance page updates itself when a payment arrives (a small event stream, `/api/finance/events`, that
+  only says "changed"). **Quiet hours** for Finance alerts: what comes up in them is sent as one message when they end
+  (the night-out pace alert still comes through). **History loading backs off** when the box is short of memory
+  (under 300 MB or 10% free) and carries on later. **Spending filters** by account and by where lines came from. The
+  ledger keeps its prepared statements: a 12-month import for two accounts (about 3,300 lines) takes under 2 seconds
+  on the test box and adds about 10 MB to the server. Also fixed: Finance changes now reach the phone app's `finance`
+  surfaces (the hook called a name that did not exist). README lists Finance and Shortcuts.
+
 ## Release checklist
 
 1. Bump `server/package.json` version; add the changelog entry here; add a migration if anything on disk changes.

@@ -20,7 +20,10 @@ const rootReal = fs.realpathSync(config.root);
 
 // True when `real` is the root or below it. Handles root === "/" (whole filesystem) without doubling the slash.
 const rootPrefix = rootReal.endsWith(path.sep) ? rootReal : rootReal + path.sep;
+// Finance's ledger and uploaded statements are only reachable through the Finance app (never as files).
+const sealedFinance = real => { const f = path.join(rootReal, 'Finance'); return real === path.join(f, 'imports') || real.startsWith(path.join(f, 'imports') + path.sep) || real.startsWith(path.join(f, 'ledger.sqlite')); };
 function inside(real) {
+    if (sealedFinance(real)) return false;
     return real === rootReal || real.startsWith(rootPrefix);
 }
 

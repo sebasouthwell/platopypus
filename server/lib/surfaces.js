@@ -19,6 +19,8 @@ import * as elevate from './elevate.js';
 import * as handoff from './handoff.js';
 import * as tasks from './tasks.js';
 import * as chat from './chat.js';
+import * as finance from './finance/index.js';
+import * as addons from './addons.js';
 
 function httpError(status, code, message) { const e = new Error(message); e.status = status; e.code = code; return e; }
 let shellsMod = null, boxTitle = () => 'Box';
@@ -140,11 +142,27 @@ async function chatSurface(c, name) {
     return { surface: `chat/${name}`, title: path.basename(shellsMod?.shellMeta(name)?.cwd || '') || name, back: 'home', body };
 }
 const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-export const NAME_RE = /^(home|approvals|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80}|task\/t_[a-z0-9]{6,12}|chat\/[\w.-]{1,80})$/;
+// finance, finance/tonight: the Finance app's figures for the phone (a Live Activity reads finance/tonight).
+async function financeSurface(name) {
+    if (!(await addons.isAdded('finance')) || !finance.ready() || !finance.settings().configured) throw httpError(404, 'surface_unknown', 'Finance is not set up on this box.');
+    await finance.openDb(); const d = finance.surfaceData(); const gbp = v => (v === null || v === undefined ? '–' : `£${(v / 100).toFixed(2)}`);
+    if (name === 'finance/tonight') {
+        const t = d.tonight;
+        return { surface: name, title: 'Night out', back: 'finance', data: t, body: t ? [{ id: 'fin.tonight', type: 'status', state: 'running', label: `${gbp(t.total)} tonight`, detail: `${gbp(t.lastHour)} in the last hour${t.usual ? ` · a usual night is about ${gbp(t.usual)}` : ''}${t.limitLeft !== null ? ` · ${gbp(t.limitLeft)} left of the nights-out limit` : ''}` }] : [{ id: 'fin.tonight.none', type: 'empty', text: 'No night out going.' }] };
+    }
+    const s = d.summary;
+    return { surface: name, title: 'Finance', back: 'home', data: { ...s, tonight: d.tonight }, body: [
+        { id: 'fin.left', type: 'status', state: s.left !== null && s.left < 0 ? 'error' : 'running', label: s.left === null ? `Spent ${gbp(s.spent)}` : `${gbp(s.left)} left until payday`, detail: `${s.daysLeft} days · about ${gbp(s.perDay)} a day${s.billsDue ? ` · bills to go ${gbp(s.billsDue)}` : ''}` },
+        ...(s.objective ? [{ id: 'fin.save', type: 'text', text: `Saving: ${gbp(s.saved)} of ${gbp(s.objective)}` }] : []),
+        ...(s.warnings ? [{ id: 'fin.warn', type: 'text', text: `${s.warnings} warning${s.warnings === 1 ? '' : 's'} in Finance` }] : []),
+        ...(d.tonight ? [{ id: 'fin.night', type: 'link', url: 'surface:finance/tonight', title: `Night out: ${gbp(d.tonight.total)} so far` }] : []),
+    ] };
+}
+export const NAME_RE = /^(home|approvals|finance|finance\/tonight|live\/[a-z0-9_-]{1,40}|logs\/[\w.:-]{1,80}|task\/t_[a-z0-9]{6,12}|chat\/[\w.-]{1,80})$/;
 export async function build(device, name) {
     if (!NAME_RE.test(String(name))) throw httpError(404, 'surface_unknown', `No surface ${String(name).slice(0, 80)}.`);
     const c = await ctx(device);
-    const doc = name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : name.startsWith('task/') ? taskSurface(c, name.slice(5)) : name.startsWith('chat/') ? await chatSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
+    const doc = name === 'finance' || name === 'finance/tonight' ? await financeSurface(name) : name === 'home' ? await home(c) : name === 'approvals' ? await approvals(c) : name.startsWith('live/') ? await liveSurface(c, name.slice(5)) : name.startsWith('task/') ? taskSurface(c, name.slice(5)) : name.startsWith('chat/') ? await chatSurface(c, name.slice(5)) : await logsSurface(c, name.slice(5));
     return { ...doc, version: versionOf(doc) };
 }
 export async function manifest(device, seq) {
@@ -256,6 +274,7 @@ function touches(name, topics) {
     if (name === 'approvals') return topics.has('approvals');
     if (name.startsWith('task/')) return topics.has('tasks');
     if (name.startsWith('chat/')) return topics.has('chat');
+    if (name === 'finance' || name.startsWith('finance/')) return topics.has('finance');
     return topics.has('services');   // live/<project>, logs/<service>
 }
 // What a request changed, from its path (server.js: every successful non-GET request).
@@ -263,6 +282,7 @@ export function topicOf(url) {
     const p = String(url || '').split('?')[0];
     if (/^\/api\/(elevate|handoffs?|schedules)/.test(p) || /^\/api\/app\/v1\/fn\/(elevate|handoff)\./.test(p)) return 'approvals';
     if (/^\/api\/(servers|services|live|svc|portholerun|tunnels)/.test(p) || /^\/api\/app\/v1\/fn\/(svc|live|run|tunnel)\./.test(p)) return 'services';
+    if (/^\/api\/finance/.test(p)) return 'finance';
     if (/^\/api\/(shells|keepalive|power|activity)/.test(p) || /^\/api\/app\/v1\/fn\/(shell|box)\./.test(p)) return 'box';
     if (/^\/api\/app\/v1\/(challenge|session|pair|signout)/.test(p) || /^\/api\/(login|logout|prefs|security)/.test(p)) return null;   // nothing a surface shows
     return 'any';

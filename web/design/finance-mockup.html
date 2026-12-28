@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus — Finance (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only: not part of the app. Everything inside .phone uses the real app styles.
+     All names and figures are made-up sample data. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1300px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 920px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden;
+           background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 20px 16px 90px; }
+  .pill-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; height: 62px; border-radius: 31px; background: rgba(20,30,48,.92); border: 1px solid var(--rail); display: flex; justify-content: space-around; align-items: center; backdrop-filter: blur(10px); }
+  .pill-bar span { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--mist); padding: 6px 12px; border-radius: 22px; }
+  .pill-bar span.on { color: var(--brass); background: rgba(240,184,64,.12); }
+  .pill-bar svg.i { width: 22px; height: 22px; }
+
+  /* ---- new pieces for Finance (these would go into styles.css) ---- */
+  .f-top { display:flex; align-items:center; justify-content:space-between; padding: 6px 0 2px; }
+  .f-top h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .f-sub { color: var(--mist); font-size: 13.5px; margin: 2px 0 12px; display:flex; align-items:center; gap:7px; }
+  .dotlive { width: 8px; height: 8px; border-radius: 50%; background: var(--kelp); box-shadow: 0 0 0 4px rgba(63,211,154,.18); flex:none; }
+  .num { font-variant-numeric: tabular-nums; }
+  .f-seg { display:flex; gap:4px; padding: 4px; background: var(--hull); border:1px solid var(--rail); border-radius: 14px; margin: 4px 0 14px; }
+  .f-seg span { flex:1; text-align:center; padding: 8px 0; border-radius: 10px; color: var(--mist); font-size: 13.5px; font-weight: 500; }
+  .f-seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+
+  /* hero: safe to spend */
+  .f-hero { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 16px 16px 10px; margin-bottom: 12px; }
+  .f-hero .lbl { color: var(--mist); font-size: 13.5px; }
+  .f-hero .big { font-size: 44px; font-weight: 650; letter-spacing: -.03em; line-height: 1.05; margin: 2px 0 2px; }
+  .f-hero .big small { font-size: 20px; color: var(--mist); font-weight: 500; letter-spacing: 0; }
+  .f-hero .row { display:flex; justify-content:space-between; font-size: 13px; color: var(--mist); margin-top: 2px; }
+  .f-hero .row b { color: var(--foam); font-weight: 600; }
+  .chart { display:block; width: 100%; height: auto; margin-top: 10px; }
+  .chart .grid { stroke: var(--rail); stroke-width: 1; }
+  .chart .ax { fill: var(--dim); font-size: 10px; font-family: var(--font); }
+  .legend { display:flex; gap: 14px; font-size: 11.5px; color: var(--mist); margin-top: 4px; }
+  .legend i { display:inline-block; width: 14px; height: 0; border-top: 2px solid var(--brass); vertical-align: middle; margin-right: 5px; }
+  .legend i.fc { border-top-style: dashed; }
+  .legend i.lim { border-top-color: var(--flare); border-top-style: dashed; }
+
+  /* warnings */
+  .warn { display:flex; gap: 11px; align-items:flex-start; padding: 11px 13px; border-radius: 14px; margin-bottom: 8px; font-size: 13.5px; line-height: 1.35; }
+  .warn svg.i { width: 18px; height: 18px; margin-top: 1px; }
+  .warn.flare { background: rgba(244,106,92,.10); border: 1px solid rgba(244,106,92,.35); }
+  .warn.flare svg { color: var(--flare); }
+  .warn.brass { background: rgba(240,184,64,.09); border: 1px solid rgba(240,184,64,.32); }
+  .warn.brass svg { color: var(--brass); }
+  .warn b { font-weight: 600; }
+  .warn .go { margin-left:auto; color: var(--mist); font-size: 12.5px; white-space: nowrap; }
+
+  /* account strip */
+  .accts { display:flex; gap: 8px; overflow:hidden; margin: 4px 0 12px; }
+  .acct { flex: none; width: 118px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; padding: 10px 11px; }
+  .acct .n { font-size: 12.5px; color: var(--mist); display:flex; align-items:center; gap:6px; }
+  .acct .v { font-size: 17px; font-weight: 600; margin-top: 3px; }
+  .acct .s { font-size: 10.5px; color: var(--dim); margin-top: 2px; display:flex; align-items:center; gap:5px; }
+  .acct .s .dotlive { width:6px; height:6px; box-shadow: 0 0 0 3px rgba(63,211,154,.18); }
+  .sdot { width:6px; height:6px; border-radius:50%; background: var(--dim); display:inline-block; }
+
+  .h2 { font-size: 15px; font-weight: 600; margin: 14px 2px 8px; display:flex; justify-content:space-between; align-items:center; }
+  .h2 span { color: var(--mist); font-weight: 500; font-size: 12.5px; }
+
+  /* transactions */
+  .tx { display:grid; grid-template-columns: 38px 1fr auto; gap: 11px; align-items:center; padding: 9px 2px; border-bottom: 1px solid rgba(38,54,80,.6); }
+  .tx:last-child { border-bottom: 0; }
+  .tx .t { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx .m { font-size: 12px; color: var(--mist); margin-top: 2px; display:flex; gap: 5px; align-items:center; flex-wrap: wrap; }
+  .tx .a { font-size: 15px; font-weight: 600; text-align: right; }
+  .tx .a.in { color: var(--kelp); }
+  .tx .a small { display:block; font-size: 11px; color: var(--dim); font-weight: 400; }
+  .day { font-size: 12px; color: var(--dim); margin: 12px 2px 2px; display:flex; justify-content:space-between; }
+  .card-list { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 2px 12px; }
+  .tag.kelp { background: rgba(63,211,154,.14); color: var(--kelp); }
+  .tag.flare { background: rgba(244,106,92,.14); color: var(--flare); }
+  .guess { font-style: normal; color: var(--dim); }
+  .search { display:flex; align-items:center; gap: 9px; background: var(--hull); border:1px solid var(--rail); border-radius: 13px; padding: 10px 12px; color: var(--dim); font-size: 14.5px; margin-bottom: 10px; }
+  .search svg.i { width: 18px; height: 18px; }
+  .fchip { flex:none; font-size: 13px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rail); color: var(--mist); background: var(--hull); }
+  .fchip.on { background: rgba(240,184,64,.14); border-color: rgba(240,184,64,.45); color: var(--brass); }
+  .review { display:flex; gap: 11px; align-items:center; padding: 12px 13px; border-radius: 14px; background: rgba(111,177,240,.09); border: 1px solid rgba(111,177,240,.3); margin: 10px 0 4px; font-size: 13.5px; }
+  .review svg { color: var(--dock); }
+  .review .btns { margin-left:auto; display:flex; gap: 6px; }
+  .mini { font-size: 12.5px; padding: 6px 10px; border-radius: 9px; background: var(--hull-2); color: var(--foam); font-weight: 500; }
+  .mini.y { background: var(--brass); color: var(--brass-ink); }
+
+  /* patterns */
+  .pat { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .pat h3 { margin: 0; font-size: 16px; font-weight: 600; display:flex; align-items:center; gap: 9px; }
+  .pat p { color: var(--mist); font-size: 13.5px; margin-top: 6px; line-height: 1.4; }
+  .pat p b { color: var(--foam); font-weight: 600; }
+  .bars { display:grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items:end; height: 92px; margin-top: 12px; }
+  .bars div { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height: 100%; gap: 4px; }
+  .bars i { display:block; width: 100%; background: rgba(240,184,64,.38); border-radius: 4px 4px 0 0; }
+  .bars div.now i { background: var(--brass); }
+  .bars span { font-size: 10.5px; color: var(--dim); }
+  .bars em { font-style: normal; font-size: 10.5px; color: var(--mist); }
+  .nights { margin-top: 10px; }
+  .night { display:flex; justify-content:space-between; font-size: 13px; padding: 7px 0; border-top: 1px solid rgba(38,54,80,.6); color: var(--mist); }
+  .night b { color: var(--foam); font-weight: 600; }
+  .heat { display:grid; grid-template-columns: 22px repeat(8, 1fr); gap: 3px; margin-top: 12px; font-size: 9.5px; color: var(--dim); align-items:center; }
+  .heat i { display:block; height: 15px; border-radius: 3px; background: var(--brass); }
+  .heat .hd { text-align:center; }
+  .subs .night b { font-variant-numeric: tabular-nums; }
+
+  /* limits */
+  .lim { padding: 12px 2px; border-bottom: 1px solid rgba(38,54,80,.6); }
+  .lim:last-child { border-bottom: 0; }
+  .lim .top { display:flex; justify-content:space-between; align-items:center; font-size: 14.5px; font-weight: 500; }
+  .lim .top span { font-size: 13px; color: var(--mist); font-weight: 400; }
+  .lim .top span b { color: var(--foam); font-weight: 600; }
+  .track { position: relative; height: 8px; border-radius: 4px; background: var(--sea-2); margin: 8px 0 6px; }
+  .track .fill { position:absolute; left:0; top:0; bottom:0; border-radius: 4px; background: var(--kelp); }
+  .track .proj { position:absolute; top:-3px; bottom:-3px; width: 2px; background: var(--foam); border-radius: 1px; }
+  .track.t-warn .fill { background: var(--brass); }
+  .track.t-over .fill { background: var(--flare); }
+  .lim .st { font-size: 12px; color: var(--mist); display:flex; align-items:center; gap: 6px; }
+  .lim .st svg.i { width: 14px; height: 14px; }
+  .st.s-ok svg { color: var(--kelp); } .st.s-warn svg { color: var(--brass); } .st.s-over svg { color: var(--flare); }
+
+  /* investments */
+  .hold { display:grid; grid-template-columns: 38px 1fr auto; gap: 11px; align-items:center; padding: 10px 2px; border-bottom: 1px solid rgba(38,54,80,.6); }
+  .hold:last-child { border-bottom:0; }
+  .hold .t { font-size: 15px; font-weight: 500; }
+  .hold .m { font-size: 12px; color: var(--mist); margin-top: 2px; }
+  .hold .a { text-align:right; font-weight: 600; font-size: 15px; }
+  .hold .a small { display:block; font-size: 11.5px; font-weight: 500; }
+  .up { color: var(--kelp); } .down { color: var(--flare); }
+  .alloc { display:flex; height: 10px; border-radius: 5px; overflow:hidden; gap: 2px; margin: 12px 0 6px; }
+  .alloc i { display:block; height: 100%; }
+  .alloc-l { display:flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--mist); }
+  .alloc-l i { display:inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .note { font-size: 11.5px; color: var(--dim); margin-top: 12px; line-height: 1.4; }
+
+  /* lock screen + shortcuts */
+  .lock { position:absolute; inset:0; background: linear-gradient(180deg, #1d2b4a 0%, #0c1426 70%); padding: 70px 14px 0; }
+  .lock .clock { text-align:center; font-size: 76px; font-weight: 600; letter-spacing: -.03em; color: #e9eef7; line-height: 1; }
+  .lock .date { text-align:center; color: #b8c4d8; font-size: 16px; margin-bottom: 34px; }
+  .notif { background: rgba(30,42,66,.78); backdrop-filter: blur(16px); border-radius: 20px; padding: 11px 13px; margin-bottom: 8px; display:grid; grid-template-columns: 34px 1fr; gap: 10px; }
+  .notif img, .notif .ap { width: 34px; height: 34px; border-radius: 9px; }
+  .notif .ap { background: var(--sea); display:flex; align-items:center; justify-content:center; }
+  .notif .h { display:flex; justify-content:space-between; font-size: 12.5px; color: #b8c4d8; }
+  .notif .b { font-size: 14px; color: #f2f5f9; margin-top: 1px; line-height: 1.3; }
+  .notif .b b { font-weight: 600; }
+  .sc { background: var(--hull); border:1px solid var(--rail); border-radius: var(--radius); padding: 13px 14px; margin: 8px 0; }
+  .sc .row { display:flex; align-items:center; gap: 10px; font-size: 14px; padding: 6px 0; }
+  .sc .row .k { color: var(--mist); font-size: 12.5px; margin-left:auto; }
+  .ask { display:flex; align-items:center; gap: 10px; background: var(--hull); border: 1px solid rgba(240,184,64,.45); border-radius: 16px; padding: 12px 13px; margin-top: 10px; font-size: 14px; color: var(--mist); }
+  .ask svg { color: var(--brass); }
+  .answer { background: var(--sea-2); border-radius: 14px; padding: 11px 13px; margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: var(--foam); }
+  .answer .muted { font-size: 12px; }
+  /* check-in chat + strategy */
+  .chat { display:flex; flex-direction:column; gap: 8px; }
+  .bub { max-width: 86%; padding: 10px 13px; border-radius: 16px; font-size: 14px; line-height: 1.4; }
+  .bub.me { align-self:flex-end; background: var(--brass); color: var(--brass-ink); border-bottom-right-radius: 5px; }
+  .bub.pl { align-self:flex-start; background: var(--hull); border: 1px solid var(--rail); border-bottom-left-radius: 5px; }
+  .bub.pl b { font-weight: 600; }
+  .qchips { display:flex; flex-wrap:wrap; gap: 6px; margin-top: 2px; }
+  .linked { display:grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items:center; background: var(--hull); border:1px solid var(--rail); border-radius: 14px; padding: 10px 12px; }
+  .linked .t { font-size: 14px; font-weight: 500; }
+  .linked .m { font-size: 12px; color: var(--mist); margin-top: 2px; }
+  .missing { display:flex; gap: 11px; align-items:flex-start; padding: 11px 13px; border-radius: 14px; background: rgba(111,177,240,.09); border: 1px dashed rgba(111,177,240,.45); font-size: 13px; line-height: 1.4; margin-top: 8px; }
+  .missing svg { color: var(--dock); width: 18px; height: 18px; margin-top: 1px; }
+  .missing b { font-weight: 600; }
+  .chk { display:grid; grid-template-columns: 22px 1fr; gap: 9px; padding: 9px 0; border-top: 1px solid rgba(38,54,80,.6); font-size: 13.5px; line-height: 1.4; }
+  .chk:first-child { border-top: 0; }
+  .chk svg.i { width: 18px; height: 18px; }
+  .chk.s-ok svg { color: var(--kelp); } .chk.s-warn svg { color: var(--brass); }
+  .chk .muted { font-size: 12px; }
+  .proj-row { display:flex; justify-content:space-between; font-size: 13px; padding: 6px 0; color: var(--mist); }
+  .proj-row b { color: var(--foam); font-variant-numeric: tabular-nums; }
+  .la { background: rgba(14,23,39,.86); backdrop-filter: blur(16px); border-radius: 22px; padding: 12px 14px; margin-bottom: 8px; border: 1px solid rgba(240,184,64,.35); }
+  .la .h { display:flex; justify-content:space-between; align-items:center; font-size: 12px; color: #b8c4d8; }
+  .la .h span:first-child { display:flex; align-items:center; gap:6px; color: var(--brass); font-weight: 600; }
+  .la .tot { display:flex; align-items:baseline; justify-content:space-between; margin-top: 4px; }
+  .la .tot b { font-size: 30px; font-weight: 650; letter-spacing: -.02em; color: #f2f5f9; }
+  .la .tot span { font-size: 12.5px; color: #b8c4d8; }
+  .la .trk { position:relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); margin: 8px 0 6px; }
+  .la .trk i { position:absolute; left:0; top:0; bottom:0; width: 58%; border-radius: 3px; background: var(--brass); }
+  .la .foot { display:flex; justify-content:space-between; font-size: 12px; color: #b8c4d8; }
+  .plancard { margin-top: 6px; background: var(--sea-2); border: 1px solid rgba(240,184,64,.4); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+  .plancard .t { font-weight: 600; font-size: 14px; display:flex; justify-content:space-between; }
+  .plancard .r { display:flex; justify-content:space-between; color: var(--mist); margin-top: 4px; }
+  .plancard .r b { color: var(--foam); font-variant-numeric: tabular-nums; }
+  .plancard .acts { display:flex; gap: 6px; margin-top: 9px; }
+  .inputbar { position:absolute; left: 14px; right: 14px; bottom: 88px; display:flex; align-items:center; gap: 9px; background: var(--hull); border:1px solid var(--rail); border-radius: 22px; padding: 10px 12px; color: var(--dim); font-size: 14px; }
+  .inputbar svg { margin-left:auto; color: var(--brass); }
+  .plan { background: var(--hull); border:1px solid var(--rail); border-radius: var(--radius); padding: 13px 14px; margin-bottom: 10px; }
+  .plan .top { display:flex; justify-content:space-between; align-items:center; }
+  .plan .top b { font-size: 16px; font-weight: 600; }
+  .plan .m { color: var(--mist); font-size: 12.5px; margin-top: 3px; }
+  .plan .r { display:flex; justify-content:space-between; font-size: 13px; color: var(--mist); margin-top: 6px; }
+  .plan .r b { color: var(--foam); font-variant-numeric: tabular-nums; }
+  .plan .track { margin: 8px 0 4px; }
+  .htag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--rail); color: var(--foam); }
+  .pill-bar span { padding: 6px 8px; }
+  .appbar { display:flex; align-items:center; gap: 6px; color: var(--brass); font-size: 14px; margin: -4px 0 2px; }
+  .appbar svg.i { width: 18px; height: 18px; }
+  .appbar em { font-style: normal; color: var(--mist); margin-left: auto; font-size: 12.5px; }
+  .bill { display:grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items:center; padding: 10px 2px; border-bottom: 1px solid rgba(38,54,80,.6); }
+  .bill:last-child { border-bottom: 0; }
+  .bill .d { text-align:center; line-height: 1.05; }
+  .bill .d b { display:block; font-size: 18px; font-weight: 650; }
+  .bill .d span { font-size: 10.5px; color: var(--mist); }
+  .bill .t { font-size: 14.5px; font-weight: 500; }
+  .bill .m { font-size: 11.5px; color: var(--mist); margin-top: 2px; display:flex; gap: 5px; flex-wrap: wrap; align-items:center; }
+  .bill .a { text-align:right; font-weight: 600; font-size: 14.5px; }
+  .bill .a small { display:block; font-size: 11px; color: var(--dim); font-weight: 400; }
+</style></head>
+<body>
+<div class="intro">
+  <h1>Finance — design mockup</h1>
+  A console for money: what came in and went out, what kind of spending it was, patterns like nights out, limits with a
+  forecast, investments, and live alerts. Every account comes from a source the person sets up with their own keys
+  (bank token and webhook, Apple Pay Shortcut, statement import, email receipts, manual). All names and numbers here are
+  made up. Figures are shown as information, never advice.
+</div>
+<div class="deck">
+
+  <!-- 1. Overview -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Overview</h1><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-plus"/></svg></span></div>
+      <div class="f-sub"><span class="dotlive"></span>Live · last payment 4 min ago</div>
+
+      <div class="f-hero">
+        <div class="lbl">Left to spend until payday (31 Jan), after bills and saving</div>
+        <div class="big num">£212<small>.60</small></div>
+        <div class="row"><span>About <b class="num">£8</b> a day for 26 days</span><span>Bills to go <b class="num">£538</b></span></div>
+        <div class="row"><span>Income counted: <b>pay only</b> · £1,700 on 2 Jan</span><span>Other money in <b class="num">£64</b> not counted</span></div>
+        <svg class="chart" viewBox="0 0 356 120" role="img" aria-label="Spending this month: £1,184 so far, forecast £1,690 by the 31st, limit £1,600">
+          <line class="grid" x1="0" y1="100" x2="356" y2="100"/>
+          <line class="grid" x1="0" y1="60" x2="356" y2="60" stroke-dasharray="2 4"/>
+          <line x1="0" y1="26" x2="356" y2="26" stroke="var(--flare)" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <text class="ax" x="2" y="21">Limit £1,600</text>
+          <path d="M0 100 L20 96 L40 93 L58 84 L76 82 L96 78 L114 70 L134 66 L152 62 L170 52 L184 49" fill="none" stroke="var(--brass)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M184 49 L356 18" fill="none" stroke="var(--brass)" stroke-width="2" stroke-dasharray="5 5"/>
+          <circle cx="184" cy="49" r="5" fill="var(--brass)" stroke="var(--hull)" stroke-width="2"/>
+          <text class="ax" x="192" y="68" style="fill:var(--foam);font-weight:600">£1,184 today</text>
+          <text class="ax" x="354" y="11" text-anchor="end" style="fill:var(--flare)">£1,690 forecast</text>
+          <text class="ax" x="0" y="116">1 Jan</text><text class="ax" x="184" y="116" text-anchor="middle">Today</text><text class="ax" x="356" y="116" text-anchor="end">31 Jan</text>
+        </svg>
+        <div class="legend"><span><i></i>Spent</span><span><i class="fc"></i>Forecast</span><span><i class="lim"></i>Limit</span></div>
+      </div>
+
+      <div class="warn" style="background:rgba(63,211,154,.08);border:1px solid rgba(63,211,154,.3)"><svg class="i" style="color:var(--kelp)"><use href="/sprite.svg#i-anchor"/></svg><div style="flex:1"><b style="color:var(--foam)">Saving: £100 of £300 this month</b><div class="track" style="margin:6px 0 2px"><div class="fill" style="width:33%"></div></div><span class="muted" style="font-size:12px">£175 to Lisbon + £125 to savings · on track</span></div></div>
+      <div class="warn flare"><svg class="i"><use href="/sprite.svg#i-zap"/></svg><div><b>On track to pass your monthly limit</b> by about £90, mostly Eating out.</div><span class="go">Limits</span></div>
+      <div class="warn brass"><svg class="i"><use href="/sprite.svg#i-clock"/></svg><div><b>Credit card statement due Fri</b> · £148.24</div></div>
+
+      <div class="h2">Accounts <span>Net £3,815 · € at today's rate</span></div>
+      <div class="accts">
+        <div class="acct"><div class="n">Everyday</div><div class="v num">£610.61</div><div class="s"><span class="dotlive"></span>Live</div></div>
+        <div class="acct"><div class="n">Everyday €</div><div class="v num">€84.20</div><div class="s"><span class="dotlive"></span>≈ £72.90 · live</div></div>
+        <div class="acct"><div class="n">Main bank</div><div class="v num">−£82.91</div><div class="s"><span class="sdot"></span>Imported 2 Jan</div></div>
+        <div class="acct"><div class="n">Credit card</div><div class="v num">−£148.24</div><div class="s"><span class="sdot"></span>Taps + import</div></div>
+      </div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Overview.</b> One number first: what's left until payday after the bills still due <i>and</i> this month's saving objective, so saving comes first, not from whatever's left. Saving for a plan (Lisbon) counts towards it. Only the pay cheque counts as income; refunds, friends paying you back and transfers show as money in but never inflate income, limits or the forecast. The line is this month's spending,
+    dashed where it's a forecast, against the limit. Warnings only appear when something needs a look. Each account says
+    how fresh it is: live (webhook), taps, import or manual. A euro account shows euros first and pounds at
+    today's rate. Finance sits under Apps, like Job Hunt.</div>
+  </div>
+
+  <!-- 2. Transactions -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Spending</h1></div>
+      <div class="search"><svg class="i"><use href="/sprite.svg#i-search"/></svg>Search, or ask “taxis in December”</div>
+      <div class="chips"><span class="fchip on">All</span><span class="fchip">Nights out</span><span class="fchip">#bowling</span><span class="fchip">#lisbon</span><span class="fchip">Groceries</span></div>
+
+      <div class="review"><svg class="i"><use href="/sprite.svg#i-info"/></svg><div><b>3 to check.</b> Is “SQ *Kiosk 21” coffee?</div><div class="btns"><span class="mini y">Coffee</span><span class="mini">Other</span></div></div>
+
+      <div class="day"><span>Today</span><span class="num">−£64.20</span></div>
+      <div class="card-list">
+        <div class="tx"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span><div><div class="t">The Copper Fox</div><div class="m"><span class="tag brass">Night out</span><span class="htag">#bowling</span><span class="htag">#with-sam</span><span class="tag kelp">Apple Pay</span></div></div><div class="a num">−£18.40</div></div>
+        <div class="tx"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span><div><div class="t">Rideshare</div><div class="m"><span class="tag brass">Night out</span><span class="tag dim">Taxi</span><span class="htag">#bowling</span></div></div><div class="a num">−£12.80</div></div>
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-package"/></svg></span><div><div class="t">Corner Market</div><div class="m"><span class="tag dim">Groceries</span><span class="tag kelp">Bank · live</span>via card wrapper</div></div><div class="a num">−£23.15</div></div>
+        <div class="tx"><span class="ico dock"><svg class="i"><use href="/sprite.svg#i-clock"/></svg></span><div><div class="t">Pay-later instalment 2 of 3</div><div class="m"><span class="tag">Pay later</span><span class="tag dim">From email</span>£40 left</div></div><div class="a num">−£9.85</div></div>
+      </div>
+      <div class="day"><span>Thu 1 Jan</span><span class="num">−£16.43</span></div>
+      <div class="card-list">
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-globe"/></svg></span><div><div class="t">Pastelaria, Porto</div><div class="m"><span class="tag dim">Eating out</span><span class="htag">#porto-trip</span><span class="tag kelp">€ account · live</span></div></div><div class="a num">−€19.00<small>≈ £16.43 · 0.865</small></div></div>
+      </div>
+      <div class="day"><span>Fri 2 Jan</span><span class="num">+£1,640.00</span></div>
+      <div class="card-list">
+        <div class="tx"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-briefcase"/></svg></span><div><div class="t">Salary</div><div class="m"><span class="tag kelp">Main income</span><span class="tag dim">Imported</span></div></div><div class="a in num">+£1,700.00</div></div>
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-user"/></svg></span><div><div class="t">From Sam</div><div class="m"><span class="tag dim">Money in · not income</span><span class="htag">#with-sam</span>paid back for taxi</div></div><div class="a in num">+£6.40</div></div>
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-refresh"/></svg></span><div><div class="t">Streaming service</div><div class="m"><span class="tag dim">Subscriptions</span><em class="guess">monthly · same as Dec</em></div></div><div class="a num">−£10.99</div></div>
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-anchor"/></svg></span><div><div class="t">To savings app</div><div class="m"><span class="tag dim">Saving</span>moves to “Savings” account</div></div><div class="a num">−£49.01</div></div>
+      </div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Transactions, categorised.</b> Rules first (your own and the built-in ones), then the merchant, time and
+    amount; an agent only labels what's left, and you confirm the unsure ones in one tap. Tags show where each line came
+    from. On top of its one category, any line can carry as many <b>#tags</b> as you like (people, trips, events,
+    “#work-expense”); tags come from you, check-ins and plans, and can be filtered, limited and charted like categories. A card wrapper's spend is matched to the bank line, so it's never counted twice. Transfers to a savings app
+    become that account's history. A euro account keeps euros, with the pound value at that day's rate beside it; totals and limits use pounds.</div>
+  </div>
+
+  <!-- 3. Patterns -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Patterns</h1></div>
+      <div class="f-seg"><span>Month</span><span class="on">6 months</span><span>Year</span></div>
+
+      <div class="pat">
+        <h3><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span>Nights out</h3>
+        <p>Spending after 8 pm at bars, late food and taxis, grouped into nights. <b>About 4 nights a month, £46 a night</b>; December was the highest.</p>
+        <div class="bars" role="img" aria-label="Nights out per month: Aug £120, Sep £150, Oct £140, Nov £170, Dec £260, Jan so far £31">
+          <div><em>£120</em><i style="height:42%"></i><span>Aug</span></div>
+          <div><em>£150</em><i style="height:52%"></i><span>Sep</span></div>
+          <div><em>£140</em><i style="height:48%"></i><span>Oct</span></div>
+          <div><em>£170</em><i style="height:58%"></i><span>Nov</span></div>
+          <div><em>£260</em><i style="height:88%"></i><span>Dec</span></div>
+          <div class="now"><em>£31</em><i style="height:11%"></i><span>Jan</span></div>
+        </div>
+        <div class="nights">
+          <div class="night"><span>Tonight · 2 places + taxi</span><b class="num">£31.20</b></div>
+          <div class="night"><span>Sat 27 Dec · 4 places</span><b class="num">£88.50</b></div>
+        </div>
+      </div>
+
+      <div class="pat">
+        <h3><span class="ico"><svg class="i"><use href="/sprite.svg#i-clock"/></svg></span>When you spend</h3>
+        <div class="heat" aria-label="Spending by day and time, darker is more">
+          <span></span><span class="hd">8</span><span class="hd">10</span><span class="hd">12</span><span class="hd">14</span><span class="hd">16</span><span class="hd">18</span><span class="hd">20</span><span class="hd">22</span>
+          <span>Mon</span><i style="opacity:.25"></i><i style="opacity:.1"></i><i style="opacity:.45"></i><i style="opacity:.1"></i><i style="opacity:.12"></i><i style="opacity:.3"></i><i style="opacity:.1"></i><i style="opacity:.06"></i>
+          <span>Wed</span><i style="opacity:.25"></i><i style="opacity:.1"></i><i style="opacity:.4"></i><i style="opacity:.1"></i><i style="opacity:.15"></i><i style="opacity:.35"></i><i style="opacity:.15"></i><i style="opacity:.06"></i>
+          <span>Fri</span><i style="opacity:.2"></i><i style="opacity:.1"></i><i style="opacity:.4"></i><i style="opacity:.15"></i><i style="opacity:.2"></i><i style="opacity:.45"></i><i style="opacity:.8"></i><i style="opacity:.9"></i>
+          <span>Sat</span><i style="opacity:.06"></i><i style="opacity:.3"></i><i style="opacity:.5"></i><i style="opacity:.4"></i><i style="opacity:.35"></i><i style="opacity:.3"></i><i style="opacity:.7"></i><i style="opacity:1"></i>
+        </div>
+        <p>Friday and Saturday after 8 pm is <b>31%</b> of your non-bill spending.</p>
+      </div>
+
+      <div class="pat">
+        <h3><span class="ico dock"><svg class="i"><use href="/sprite.svg#i-globe"/></svg></span>Trips abroad</h3>
+        <p>Found from runs of euro spending away from home. <b>About €58 a day</b> on your last 3 trips, food and drink half of it.</p>
+        <div class="nights">
+          <div class="night"><span>Porto · Dec 30 – Jan 2 · 4 days</span><b class="num">€231 · €58/day</b></div>
+          <div class="night"><span>Barcelona · Aug · 5 days</span><b class="num">€305 · €61/day</b></div>
+        </div>
+      </div>
+
+      <div class="pat subs">
+        <h3><span class="ico"><svg class="i"><use href="/sprite.svg#i-refresh"/></svg></span>Repeats found</h3>
+        <div class="nights">
+          <div class="night"><span>7 subscriptions</span><b>£71.40 / month</b></div>
+          <div class="night"><span>New this month: Cloud storage</span><b>£2.99</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Patterns.</b> Nights out are found from time, place type and taxis, then grouped into a single night, so
+    “tonight” has a running total. Trips are found the same way from euro (or any foreign) spending, giving a
+    per-day figure that the chat uses when you plan the next one. The grid shows when money goes; repeats catches subscriptions and anything new that
+    looks like one.</div>
+  </div>
+
+  <!-- 4. Limits & forecast -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Limits</h1><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-plus"/></svg></span></div>
+      <div class="f-sub">January · 6 of 31 days · white mark = where you'll land</div>
+
+      <div class="card-list">
+        <div class="lim">
+          <div class="top">Saving objective <span><b class="num">£100</b> of £300</span></div>
+          <div class="track"><div class="fill" style="width:33%"></div><div class="proj" style="left:100%"></div></div>
+          <div class="st s-ok"><svg class="i"><use href="/sprite.svg#i-check"/></svg>Forecast £300 · set aside first; plans count towards it</div>
+        </div>
+        <div class="lim">
+          <div class="top">Eating out <span><b class="num">£96</b> of £150</span></div>
+          <div class="track t-over"><div class="fill" style="width:64%"></div><div class="proj" style="left:98%"></div></div>
+          <div class="st s-over"><svg class="i"><use href="/sprite.svg#i-zap"/></svg>Forecast £240 · over by about £90</div>
+        </div>
+        <div class="lim">
+          <div class="top">Nights out <span><b class="num">£31</b> of £160</span></div>
+          <div class="track t-warn"><div class="fill" style="width:19%"></div><div class="proj" style="left:86%"></div></div>
+          <div class="st s-warn"><svg class="i"><use href="/sprite.svg#i-clock"/></svg>Forecast £150 · close to the limit</div>
+        </div>
+        <div class="lim">
+          <div class="top">Groceries <span><b class="num">£58</b> of £260</span></div>
+          <div class="track"><div class="fill" style="width:22%"></div><div class="proj" style="left:72%"></div></div>
+          <div class="st s-ok"><svg class="i"><use href="/sprite.svg#i-check"/></svg>Forecast £190 · fine</div>
+        </div>
+        <div class="lim">
+          <div class="top">Whole month <span><b class="num">£1,184</b> of £1,600</span></div>
+          <div class="track t-warn"><div class="fill" style="width:74%"></div><div class="proj" style="left:99%"></div></div>
+          <div class="st s-warn"><svg class="i"><use href="/sprite.svg#i-clock"/></svg>Forecast £1,690 · bills included</div>
+        </div>
+      </div>
+
+      <div class="h2">Coming up</div>
+      <div class="card-list">
+        <div class="tx"><span class="ico"><svg class="i"><use href="/sprite.svg#i-home"/></svg></span><div><div class="t">Rent</div><div class="m">Every 15th · same as last 6 months</div></div><div class="a num">−£450.00<small>15 Jan</small></div></div>
+        <div class="tx"><span class="ico dock"><svg class="i"><use href="/sprite.svg#i-clock"/></svg></span><div><div class="t">Pay-later instalment 3 of 3</div><div class="m">From order email</div></div><div class="a num">−£9.85<small>20 Jan</small></div></div>
+      </div>
+      <div class="note">Forecasts use your last 6 months at this point in the month, plus known bills. Alerts fire at 80% and when
+      the forecast passes a limit; set either per limit.</div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Limits and predictions.</b> The bar is what's spent; the white mark is where the forecast says the month
+    ends, so you see trouble on the 6th rather than the 28th. Status is colour plus icon plus words. The monthly saving objective sits at the top and is set aside before “left to spend”; spending that would eat into it warns like a limit. Upcoming bills
+    are detected from repeats and pay-later emails.</div>
+  </div>
+
+  <!-- 5. Investments -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Investments</h1></div>
+      <div class="f-seg"><span>1M</span><span>6M</span><span class="on">1Y</span><span>All</span></div>
+      <div class="f-hero">
+        <div class="lbl">Total value</div>
+        <div class="big num">£8,214<small>.30</small></div>
+        <div class="row"><span>Paid in <b class="num">£7,600</b></span><span>Change <b class="num up">+£614 (8.1%)</b></span></div>
+        <svg class="chart" viewBox="0 0 356 96" role="img" aria-label="Value over the year rising from £6,100 to £8,214; amount paid in rising in steps from £5,800 to £7,600">
+          <line class="grid" x1="0" y1="80" x2="356" y2="80"/>
+          <path d="M0 64 L60 64 L60 54 L120 54 L120 44 L180 44 L180 36 L240 36 L240 28 L356 28" fill="none" stroke="var(--mist)" stroke-width="1.5" stroke-dasharray="3 3"/>
+          <path d="M0 60 L30 58 L60 52 L90 55 L120 44 L150 40 L180 34 L210 37 L240 24 L270 22 L300 18 L330 20 L356 14" fill="none" stroke="var(--kelp)" stroke-width="2" stroke-linejoin="round"/>
+          <text class="ax" x="352" y="10" text-anchor="end" style="fill:var(--foam)">Value</text>
+          <text class="ax" x="352" y="42" text-anchor="end">Paid in</text>
+          <text class="ax" x="0" y="94">Jan</text><text class="ax" x="356" y="94" text-anchor="end">Dec</text>
+        </svg>
+      </div>
+
+      <div class="alloc"><i style="width:58%;background:var(--dock)"></i><i style="width:27%;background:var(--kelp)"></i><i style="width:15%;background:var(--brass)"></i></div>
+      <div class="alloc-l"><span><i style="background:var(--dock)"></i>Funds 58%</span><span><i style="background:var(--kelp)"></i>Cash savings 27%</span><span><i style="background:var(--brass)"></i>Crypto 15%</span></div>
+
+      <div class="h2">Holdings</div>
+      <div class="card-list">
+        <div class="hold"><span class="ico dock"><svg class="i"><use href="/sprite.svg#i-activity"/></svg></span><div><div class="t">Global index fund</div><div class="m">Stocks ISA · API key, read-only</div></div><div class="a num">£4,760<small class="up">+9.4%</small></div></div>
+        <div class="hold"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-anchor"/></svg></span><div><div class="t">Savings pot</div><div class="m">Savings app · from bank transfers</div></div><div class="a num">£2,220<small class="muted">cash</small></div></div>
+        <div class="hold"><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-cpu"/></svg></span><div><div class="t">Crypto</div><div class="m">Exchange · read-only key</div></div><div class="a num">£1,234<small class="down">−3.2%</small></div></div>
+      </div>
+      <div class="note">Values are shown as information, not advice. Past changes don't predict future ones. Keys are read-only:
+      Plato can't trade, move or withdraw.</div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Investments.</b> Value against what you paid in, so gains are honest. Holdings come from read-only
+    keys (broker, exchange) or from transfers to a savings app. No forecasts here and no buy or sell suggestions.</div>
+  </div>
+
+  <!-- 6. Live alerts + shortcuts -->
+  <div class="figure">
+    <div class="phone">
+      <div class="lock">
+        <div class="clock" style="font-size:64px">22:42</div>
+        <div class="date" style="margin-bottom:22px">Saturday 10 January</div>
+        <div class="la">
+          <div class="h"><span><svg class="i" style="width:14px;height:14px"><use href="/sprite.svg#i-zap"/></svg>Night out · since 20:10</span><span>3 places</span></div>
+          <div class="tot"><b class="num">£46.60</b><span>your usual night ≈ £46</span></div>
+          <div class="trk"><i></i></div>
+          <div class="foot"><span>£30.20 in the last hour</span><span>Nights-out limit: £80 left</span></div>
+        </div>
+        <div class="notif"><div class="ap"><img src="/mascot.svg" alt="" style="width:26px;height:26px"></div><div><div class="h"><span>PlatOpypus · Finance</span><span>now</span></div><div class="b"><b>£30 at bars in the last hour</b><br>£18.40 at The Copper Fox just now · £46.60 tonight</div></div></div>
+
+        <div class="sc">
+          <div class="row"><span class="ico kelp"><svg class="i"><use href="/sprite.svg#i-zap"/></svg></span><div><b>Apple Pay → Plato</b><div class="muted" style="font-size:12px">Shortcut automation on every tap</div></div><span class="k">On</span></div>
+          <div class="row"><span class="ico"><svg class="i"><use href="/sprite.svg#i-search"/></svg></span><div><b>How much left?</b><div class="muted" style="font-size:12px">Siri / Action button</div></div><span class="k">Shortcut</span></div>
+        </div>
+        <div class="ask"><svg class="i"><use href="/sprite.svg#i-claude"/></svg>Ask: what did December's nights out cost?</div>
+        <div class="answer">£260 over 6 nights, highest on Sat 27th (£88.50). Taxis were £64 of it.<div class="muted">From 31 transactions · open in Spending</div></div>
+      </div>
+    </div>
+    <div class="cap"><b>Live alerts and Shortcuts.</b> Once a night out starts, a Live Activity sits on the lock screen with
+    tonight's running total, the last hour and what's left of the limit, and ends itself the next morning. A pace alert
+    fires when the last hour passes a level you set (here £30). Bank webhooks and Apple Pay taps arrive in seconds;
+    quiet hours and per-alert switches apply. A Shortcut answers “how much left?” without opening the app.
+    Ask uses an agent over your own cached data, read-only.</div>
+  </div>
+
+  <!-- 7. Check-in + receipts -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Check-in</h1><span class="tag brass">2 questions</span></div>
+      <div class="f-sub">About Saturday 27 Dec · answers stay on your box</div>
+      <div class="chat">
+        <div class="bub pl">Saturday was a big one: <b>£88.50 across 4 bars</b> and two taxis, mostly after 10 pm. Where were you, and who with?</div>
+        <div class="qchips"><span class="fchip">Birthday</span><span class="fchip">Work do</span><span class="fchip">Just out</span><span class="fchip">Skip</span></div>
+        <div class="bub me">Sam's birthday in town, 6 of us</div>
+        <div class="bub pl">Got it, I've tagged the night <b>“Sam's birthday”</b>. Was the £32.99 Amazon order on the 24th a present for it?</div>
+        <div class="linked"><span class="ico dock"><svg class="i"><use href="/sprite.svg#i-package"/></svg></span><div><div class="t">Board game, gift wrap</div><div class="m">Order email matched to card −£32.99 · 24 Dec</div></div><span class="tag dock">Linked</span></div>
+        <div class="qchips"><span class="fchip on">Yes, a gift</span><span class="fchip">No</span></div>
+        <div class="bub pl">Thanks. Gifts this month are £74 across 3 orders. Want a “Gifts” limit for next December?</div>
+      </div>
+      <div class="missing"><svg class="i"><use href="/sprite.svg#i-info"/></svg><div><b>Can't read order emails from this box.</b> Connect Gmail in the Claude app (Settings → Connectors) for the agent that runs Finance, or forward receipts to Plato. Until then, orders show as “Amazon” only.</div></div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Check-ins and receipts.</b> After an unusual day the agent asks a few quick questions (one-tap answers,
+    always skippable) and turns the answers into tags, so patterns become “birthdays” and “work dos”, not just “bars”.
+    Order emails are matched to card lines by amount and date, so an Amazon charge shows the actual items. When a
+    connection it needs is missing, it says so and points to the Claude app (shown dashed, both states in one mockup).</div>
+  </div>
+
+  <!-- 8. Strategy -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Strategy</h1></div>
+      <div class="f-sub">Checks against common rules of thumb · you decide</div>
+      <div class="card-list" style="padding:4px 12px">
+        <div class="chk s-ok"><svg class="i"><use href="/sprite.svg#i-check"/></svg><div><b>Emergency fund: 3.1 months</b><div class="muted">Of essential spending. A common target is 3–6.</div></div></div>
+        <div class="chk s-warn"><svg class="i"><use href="/sprite.svg#i-clock"/></svg><div><b>Credit card balance carried 2 months</b><div class="muted">Interest at this card's rate is about £4/month. Clearing card debt usually comes before investing.</div></div></div>
+        <div class="chk s-warn"><svg class="i"><use href="/sprite.svg#i-clock"/></svg><div><b>ISA allowance: £2,400 used of £20,000</b><div class="muted">Resets 6 April. Paying in through the ISA keeps gains tax-free.</div></div></div>
+        <div class="chk s-ok"><svg class="i"><use href="/sprite.svg#i-check"/></svg><div><b>Fund fees 0.22% a year</b><div class="muted">About £10 a year on this balance.</div></div></div>
+      </div>
+
+      <div class="h2">What if… <span>illustration</span></div>
+      <div class="card-list" style="padding:6px 12px">
+        <div class="proj-row"><span>Monthly saving</span><b>£150</b></div>
+        <div class="proj-row"><span>Years</span><b>10</b></div>
+        <div class="proj-row"><span>At 2% / 5% / 7% a year</span><b>£21.7k / £27.0k / £30.8k</b></div>
+      </div>
+
+      <div class="chat" style="margin-top:12px">
+        <div class="bub me">Should I put the £500 bonus into crypto?</div>
+        <div class="bub pl">Here's how it compares with your current mix and the checks above. Crypto is already 15% of your investments, and the card balance is still open.</div>
+      </div>
+      <div class="note">Strategy shows rules of thumb, your own numbers and what-if illustrations. It can explain options and their
+      trade-offs, but it isn't regulated financial advice and won't tell you to buy or sell a specific product. Capital is at
+      risk; values can fall.</div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Strategy.</b> Checks your numbers against well-known rules of thumb (emergency fund, card debt
+    first, tax wrappers, fees, concentration) and lets you play what-ifs. Questions get explained trade-offs with your own
+    figures. It stops short of “buy this”: that's regulated advice in the UK.</div>
+  </div>
+
+  <!-- 9. Chat -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Chat</h1><span class="tag dim">uses your Finance data</span></div>
+      <div class="chat" style="margin-top:8px">
+        <div class="bub me">Thinking of going bowling tonight</div>
+        <div class="bub pl">Nice. Bowling plus a drink after is usually <b>£25–35</b> for you. You've <b>£212 left until payday</b> after saving and Nights out has £80 left this month, so it fits. Want me to set it as tonight's budget?</div>
+        <div class="plancard"><div class="t"><span>Bowling tonight</span><span class="num">£35</span></div><div class="r"><span>From</span><b>Nights out</b></div><div class="acts"><span class="mini y">Confirm plan</span><span class="mini">Change amount</span></div></div>
+        <div class="bub me">Also planning a holiday in May, maybe Lisbon</div>
+        <div class="bub pl">Flights and 4 nights is roughly <b>£450–650</b> in May. On your last 3 trips you spent about <b>€58 a day</b> in euros, so add ~€230 (£200) for the 4 days. Saving <b>£175 a month</b> gets you there by late April.</div>
+        <div class="plancard"><div class="t"><span>Lisbon, May</span><span class="num">£800</span></div><div class="r"><span>Trip + spending money</span><b>£600 + €230</b></div><div class="r"><span>Save</span><b>£175 / month · 4 months</b></div><div class="r"><span>Or pay later</span><b>3 × £200 · shown as a plan</b></div><div class="acts"><span class="mini y">Confirm plan</span><span class="mini">Not yet</span></div></div>
+      </div>
+      <div class="inputbar">Ask, or tell it a plan…<svg class="i"><use href="/sprite.svg#i-send"/></svg></div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Chat.</b> Tell it what you're thinking of doing; it answers from your own numbers (what's left, limits,
+    what that kind of thing usually costs you) and offers a plan card. Nothing becomes a plan until you confirm it. Live
+    prices need web search; if a connection is missing, it says so and points to the Claude app.</div>
+  </div>
+
+  <!-- 10. Plans -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Plans</h1><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-plus"/></svg></span></div>
+      <div class="f-seg"><span class="on">Active</span><span>Pay later</span><span>Done</span></div>
+
+      <div class="plan">
+        <div class="top"><b>Bowling tonight</b><span class="tag kelp">Live</span></div>
+        <div class="m">Confirmed 18:20 · from Nights out</div>
+        <div class="track t-warn"><div class="fill" style="width:89%"></div></div>
+        <div class="r"><span>Spent <b>£31.20</b> of £35</span><span>2 payments linked</span></div>
+      </div>
+
+      <div class="plan">
+        <div class="top"><b>Lisbon, May</b><span class="tag brass">Saving</span></div>
+        <div class="m">£175 a month · includes €230 spending money</div>
+        <div class="track t-warn"><div class="fill" style="width:22%"></div></div>
+        <div class="r"><span>Saved <b>£175</b> of £800</span><span>On track for 24 Apr</span></div>
+      </div>
+
+      <div class="plan">
+        <div class="top"><b>New headphones</b><span class="tag">Pay later</span></div>
+        <div class="m">3 instalments · from order email</div>
+        <div class="track"><div class="fill" style="width:67%;background:var(--dock)"></div></div>
+        <div class="r"><span>Paid <b>£60</b> of £90</span><span>Next £30 on 20 Jan</span></div>
+      </div>
+
+      <div class="plan">
+        <div class="top"><b>Sam's birthday</b><span class="tag dim">Done</span></div>
+        <div class="m">27 Dec · from a check-in</div>
+        <div class="r"><span>Night <b>£88.50</b> + gift <b>£32.99</b></span><span>£121.49</span></div>
+      </div>
+      <div class="note">Plans set money aside in the forecast, so “left until payday” already counts them. Payments are linked by
+      time, place and category; you can move any of them.</div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Plans.</b> Everything you've confirmed: a night's budget that fills as you pay, a savings goal with its
+    date, and pay-later agreements with what's paid and what's next. Finished plans stay as a record, so next year's
+    birthday or holiday starts from what it really cost.</div>
+  </div>
+
+  <!-- 11. Bills -->
+  <div class="figure">
+    <div class="phone"><div class="scroll">
+      <div class="appbar"><svg class="i"><use href="/sprite.svg#i-back"/></svg>Apps<em>Finance</em></div>
+      <div class="f-top"><h1>Bills</h1><span class="ico brass"><svg class="i"><use href="/sprite.svg#i-plus"/></svg></span></div>
+      <div class="f-sub">Next 60 days · £1,214 expected</div>
+
+      <div class="warn flare"><svg class="i"><use href="/sprite.svg#i-zap"/></svg><div><b>Main bank will be £532 short on 15 Jan</b> for rent and council tax. Move money in before the 14th.</div></div>
+
+      <div class="card-list">
+        <div class="bill"><div class="d"><b>15</b><span>Jan</span></div><div><div class="t">Rent</div><div class="m"><span class="tag dim">Standing order</span>same 6 months running</div></div><div class="a num">£450.00</div></div>
+        <div class="bill"><div class="d"><b>15</b><span>Jan</span></div><div><div class="t">Council tax</div><div class="m"><span class="tag">From bill email</span>instalment 10 of 10</div></div><div class="a num">£152.00<small>none Feb–Mar</small></div></div>
+        <div class="bill"><div class="d"><b>18</b><span>Jan</span></div><div><div class="t">Broadband</div><div class="m"><span class="tag">From bill email</span><span class="tag flare">up £3</span></div></div><div class="a num">£45.00</div></div>
+        <div class="bill"><div class="d"><b>22</b><span>Jan</span></div><div><div class="t">Energy</div><div class="m"><span class="tag dim">Direct debit</span>varies with season</div></div><div class="a num">£68–95<small>last Jan £88</small></div></div>
+        <div class="bill"><div class="d"><b>3</b><span>Mar</span></div><div><div class="t">TV licence</div><div class="m"><span class="tag dim">Yearly</span>paid 3 Mar last year</div></div><div class="a num">£174.50</div></div>
+        <div class="bill"><div class="d"><b>1</b><span>Apr</span></div><div><div class="t">Council tax 2027/28</div><div class="m"><span class="tag brass">Estimate</span>new bill usually arrives in March</div></div><div class="a num">£158<small>+4% guess</small></div></div>
+      </div>
+      <div class="note">Bills are found from repeating payments (direct debits, standing orders, yearly charges) and from bill
+      emails, which give exact amounts and dates before they leave your account. Varying bills show a range from past months.</div>
+    </div>
+    <div class="pill-bar"><span><svg class="i"><use href="/sprite.svg#i-home"/></svg>Home</span><span><svg class="i"><use href="/sprite.svg#i-shells"/></svg>Shells</span><span><svg class="i"><use href="/sprite.svg#i-services"/></svg>Services</span><span><svg class="i"><use href="/sprite.svg#i-files"/></svg>Files</span><span class="on"><svg class="i"><use href="/sprite.svg#i-package"/></svg>Apps</span><span><svg class="i"><use href="/sprite.svg#i-more"/></svg>More</span></div>
+    </div>
+    <div class="cap"><b>Bills.</b> Predicted from past payments and bill emails: council tax knows it's 10 instalments
+    with none in February and March, broadband notices a price rise from the email, yearly ones come back from last
+    year, and energy gets a range. The key check is whether the paying account will have enough on the day, with a
+    warning days before. Without the email connection, bills still come from past payments; the app says the email
+    part is off and how to connect it in the Claude app.</div>
+  </div>
+
+</div>
+</body></html>

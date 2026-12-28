@@ -47,6 +47,8 @@ import * as consult from './lib/consult.js';
 import * as schedules from './lib/schedules.js';
 import * as cases from './lib/cases.js';
 import * as jobs from './lib/jobs.js';
+import * as finance from './lib/finance/index.js';
+import * as shortcutsKit from './lib/kit/shortcuts.js';
 import * as kitTools from './lib/kit/tools.js';
 import * as selfcheck from './lib/selfcheck.js';
 import * as handoff from './lib/handoff.js';
@@ -162,7 +164,7 @@ function send(res, status, body, headers = {}) {
     if (status < 300 && res.req && res.req.method !== 'GET') { try { surfacesLib.changed(surfacesLib.topicOf(res.req.url)); } catch { /* never block the reply */ } }
     const data = typeof body === 'string' ? body : JSON.stringify(body);
     // Apps whose web views keep a cache (web/appcache.js) get an ETag: an unchanged answer comes back as 304, no body.
-    const rq = res.req; if (status === 200 && rq && rq.method === 'GET' && typeof body !== 'string' && /^\/api\/(jobs|cases|research|lab|prompts|schedules|addons)(\/|$|\?)/.test(rq.url || '')) {
+    const rq = res.req; if (status === 200 && rq && rq.method === 'GET' && typeof body !== 'string' && /^\/api\/(jobs|cases|research|lab|prompts|schedules|addons|finance)(\/|$|\?)/.test(rq.url || '')) {
         const tag = `W/"${crypto.createHash('sha1').update(data).digest('base64url').slice(0, 22)}"`;
         if (rq.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, no-cache', ...securityHeaders() }); return res.end(); }
         headers = { ...headers, ETag: tag, 'Cache-Control': 'private, no-cache' };
@@ -257,6 +259,35 @@ async function handle(req, res) {
             }
         }
         if (method === 'GET' && p === '/app/connect') return serveFile(res, path.join(webDir, 'connect.html'));
+        // Monzo sends you back here after its sign-in (Finance). Only for someone signed in to PlatOpypus; the state
+        // value it carries must be the one this box made a few minutes ago.
+        if (p === '/oauth/finance-monzo' && method === 'GET') {
+            if (!auth.authenticate(req)) return send(res, 401, 'Sign in to PlatOpypus first, then connect Monzo again from Finance.');
+            try { await finance.monzoCallback(Object.fromEntries(url.searchParams)); res.writeHead(302, { Location: '/?finance=monzo-approve', ...securityHeaders() }); return res.end(); }
+            catch (e) { res.writeHead(302, { Location: `/?finance=monzo-failed&error=${encodeURIComponent(e.message)}`, ...securityHeaders() }); return res.end(); }
+        }
+        // Monzo webhooks: a nudge only (the transaction is read from Monzo with Finance's own token); a secret address.
+        const mzm = p.match(/^\/hooks\/finance\/monzo\/([A-Za-z0-9_-]{20,64})$/);
+        if (mzm && method === 'POST') { try { const r = await finance.monzoHook(mzm[1], await readJson(req, 16 * 1024)); return send(res, 200, { ok: true, ignored: !!r.ignored }); } catch (e) { return send(res, e.status && e.status < 500 ? e.status : 500, { error: e.status === 404 ? 'Not found.' : 'Not accepted.' }); } }
+        // Bank webhooks (Finance). No sign-in by nature: each is verified by the bank's signature before anything is
+        // read; unknown, unsigned or badly signed requests get a bare 404/401 and are audited. Body capped at 64 KB.
+        // iPhone Shortcuts (kit/shortcuts.js): each Shortcut's own token, good only for the actions it was made for.
+        const hm = p.match(/^\/hooks\/shortcut\/([a-z][a-z0-9-]{1,30}\.[a-z][a-z0-9-]{1,30})$/);
+        if (hm) {
+            try {
+                if (method !== 'POST' && method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
+                const input = method === 'POST' ? await readJson(req, 8192) : Object.fromEntries(url.searchParams);
+                const r = await shortcutsKit.call(hm[1], req.headers.authorization, input);
+                if (/json/.test(req.headers.accept || '') || !r.text) return send(res, 200, { text: r.text || '', ...(r.data && typeof r.data === 'object' ? { data: r.data } : {}) });
+                res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...securityHeaders() }); return res.end(r.text);
+            } catch (e) { return send(res, e.status && e.status < 500 ? e.status : 500, { error: e.status === 401 ? 'Unauthorized.' : e.status && e.status < 500 ? e.message : 'Not accepted.' }); }
+        }
+        if (method === 'POST' && /^\/hooks\/finance\/starling(\/feed-item)?$/.test(p)) {
+            let size = 0; const chunks = [];
+            for await (const c of req) { size += c.length; if (size > 64 * 1024) return send(res, 413, { error: 'Too large.' }); chunks.push(c); }
+            try { const r = await finance.starlingHook(Buffer.concat(chunks), req.headers['x-hook-signature']); return send(res, 200, { ok: true, duplicate: !!r.duplicate }); }
+            catch (e) { return send(res, e.status && e.status < 500 ? e.status : 500, { error: e.status === 401 ? 'Bad signature.' : e.status === 404 ? 'Not found.' : 'Not accepted.' }); }
+        }
         if (method === 'GET' && vendor[p]) return serveFile(res, vendor[p], true);
         if (method === 'GET' && !p.startsWith('/api/') && !p.startsWith('/dl/')) {   // /dl/: transfer links, further down
             if (p === '/' || p === '/index.html') return serveIndex(res);
@@ -817,6 +848,19 @@ async function handle(req, res) {
         if ((m = p.match(/^\/api\/backups\/([^/]{1,80})$/)) && method === 'POST') return send(res, 200, await backups.backup(decodeURIComponent(m[1])));
         if ((m = p.match(/^\/api\/backups\/([^/]{1,80})\/restore$/)) && method === 'POST') { const b = await readJson(req, 4096); return send(res, 200, await backups.restore(decodeURIComponent(m[1]), String(b.name || ''))); }
         // Research: topics under /Research, the paper's pages, sources, exports, and the asks agents wait on.
+        // Shortcuts (kit/shortcuts.js): recipes and their tokens, and the designer agent.
+        if (p === '/api/shortcuts' || p.startsWith('/api/shortcuts/')) {
+            const base = `https://${req.headers['x-forwarded-host'] || req.headers.host || 'your-box'}`; let sm;
+            if (p === '/api/shortcuts' && method === 'GET') {
+                const v = shortcutsKit.view(); const tokOf = r => v.tokens.find(t => t.id === r.token);
+                return send(res, 200, { base, recipes: v.recipes.map(r => ({ ...r, steps: shortcutsKit.render(r, base), lastUsed: tokOf(r)?.lastUsed || null, uses: tokOf(r)?.uses || 0, actions: tokOf(r)?.actions || [] })), actions: await shortcutsKit.actions(), triggers: Object.fromEntries(Object.entries(shortcutsKit.TRIGGERS).map(([k, x]) => [k, x.title])), design: designState() });
+            }
+            if (p === '/api/shortcuts' && method === 'POST') { const r = await shortcutsKit.create(await readJson(req, 16 * 1024)); return send(res, 201, { ...r, steps: shortcutsKit.render(r.recipe, base, r.token) }); }
+            if ((sm = p.match(/^\/api\/shortcuts\/(s[0-9a-f]{8})\/(delete|rotate)$/)) && method === 'POST') { if (sm[2] === 'delete') return send(res, 200, shortcutsKit.remove(sm[1])); const r = shortcutsKit.rotate(sm[1]); return send(res, 200, { ...r, steps: shortcutsKit.render(r.recipe, base, r.token) }); }
+            if (p === '/api/shortcuts/design' && method === 'POST') { const b = await readJson(req, 8192); return send(res, 200, await startDesign(String(b.text || ''))); }
+            if (p === '/api/shortcuts/design' && method === 'GET') return send(res, 200, designState());
+            return send(res, 404, { error: 'Not found.' });
+        }
         // Apps: optional parts with their own tools, added from the Apps tab (not installed with the box).
         if (p === '/api/addons' && method === 'GET') return send(res, 200, { apps: await addons.list() });
         if ((m = p.match(/^\/api\/addons\/([a-z-]{1,30})\/(add|remove)$/)) && method === 'POST') return send(res, 200, await (m[2] === 'add' ? addons.add(m[1]) : addons.remove(m[1])));
@@ -840,6 +884,93 @@ async function handle(req, res) {
             }
         }
         // Conspiracy: cases, the pinboard, theories, probes. Needs the app.
+        // Finance (lib/finance). The ledger is only read here, through fixed queries; the page never sees the file.
+        if (p === '/api/finance' || p.startsWith('/api/finance/')) {
+            if (!(await addons.isAdded('finance'))) return send(res, 409, { error: 'Add Finance first (Apps tab).', needApp: 'finance' });
+            const rest = p.slice('/api/finance'.length).replace(/^\//, ''); let fm;
+            const body = async (n = 64 * 1024) => (method === 'POST' ? await readJson(req, n) : {});
+            const q = Object.fromEntries(url.searchParams);
+            if (rest === 'setup' && method === 'POST') { await finance.setup(); finance.setSettings({ ...(await body()), configured: true }); return send(res, 200, { settings: finance.settings(), overview: finance.overview() }); }
+            if (!finance.ready() || !finance.settings().configured) return send(res, 200, { needSetup: true, categories: finance.CATEGORIES, settings: finance.ready() ? finance.settings() : null });
+            await finance.openDb();
+            if (rest === '' && method === 'GET') { finance.maybeRefresh(); return send(res, 200, { settings: finance.settings(), overview: finance.overview(q.day), categories: finance.CATEGORIES }); }
+            if (rest === 'sources' && method === 'GET') return send(res, 200, { ...finance.sourcesView(), hookUrl: `https://${req.headers['x-forwarded-host'] || req.headers.host || 'your-box'}/hooks/finance/starling` });
+            if (rest === 'sources/starling' && method === 'POST') return send(res, 200, await finance.connectStarling(await body()));
+            if (rest === 'sources/starling/webhook-key' && method === 'POST') return send(res, 200, finance.setStarlingWebhookKey(await body(16 * 1024)));
+            if (rest === 'sources/starling/sync' && method === 'POST') return send(res, 200, await finance.refreshStarling({ backfill: true }));
+            if (rest === 'sources/monzo' && method === 'POST') return send(res, 200, finance.monzoStart(await body(8192), `https://${req.headers['x-forwarded-host'] || req.headers.host || 'your-box'}`));
+            if (rest === 'sources/monzo/sync' && method === 'POST') return send(res, 200, await finance.refreshMonzo());
+            if (rest === 'sources/monzo/disconnect' && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm disconnecting Monzo.' }); return send(res, 200, await finance.disconnectMonzo()); }
+            // Live updates for the Finance page: a small event stream ("something changed"), no figures in it.
+            if (rest === 'events' && method === 'GET') {
+                if (financeEvents.size >= 6) return send(res, 429, { error: 'Too many open Finance pages.' });
+                res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', ...securityHeaders() });
+                res.write('retry: 5000\n\n'); financeEvents.add(res);
+                const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } }, 25_000);
+                res.on('close', () => { clearInterval(ping); financeEvents.delete(res); });
+                return;
+            }
+            if (rest === 'sources/starling/disconnect' && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm disconnecting Starling.' }); return send(res, 200, finance.disconnectStarling()); }
+            if (rest === 'limits' && method === 'GET') return send(res, 200, finance.limits(q.day));
+            if (rest === 'limits' && method === 'POST') return send(res, 201, finance.addLimit(await body()));
+            if ((fm = rest.match(/^limits\/(l[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updateLimit(fm[1], await body()));
+            if ((fm = rest.match(/^limits\/(l[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeLimit(fm[1]));
+            if (rest === 'bills' && method === 'GET') return send(res, 200, finance.billsView(q.day));
+            if (rest === 'bills/refresh' && method === 'POST') return send(res, 200, finance.refreshBills());
+            if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updateBill(fm[1], await body()));
+            if (rest === 'alerts' && method === 'POST') return send(res, 200, finance.setAlerts(await body()));
+            if (rest === 'daily' && method === 'GET') return send(res, 200, finance.dailySummary(q.date));
+            if (rest === 'shortcut' && method === 'GET') return send(res, 200, { ...finance.shortcutView(), accounts: finance.accounts().filter(a => a.source !== 'tap').map(a => ({ id: a.id, name: a.name })) });
+            if (rest === 'shortcut/cards' && method === 'POST') return send(res, 200, finance.setShortcutCards((await body()).cards || {}));
+            if (rest === 'invest' && method === 'GET') return send(res, 200, finance.investView());
+            if ((fm = rest.match(/^invest\/(t212|kraken|coinbase)$/)) && method === 'POST') return send(res, 200, await finance.connectInvest(fm[1], await body(8192)));
+            if ((fm = rest.match(/^invest\/(t212|kraken|coinbase)\/disconnect$/)) && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm disconnecting it.' }); return send(res, 200, finance.disconnectInvest(fm[1])); }
+            if (rest === 'invest/sync' && method === 'POST') { await finance.refreshInvest(); return send(res, 200, finance.investView()); }
+            if (rest === 'invest/settings' && method === 'POST') return send(res, 200, finance.setInvestSettings(await body()));
+            if (rest === 'invest/holdings' && method === 'POST') return send(res, 201, finance.addHolding(await body()));
+            if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updateHolding(fm[1], await body()));
+            if ((fm = rest.match(/^invest\/holdings\/(h[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeHolding(fm[1]));
+            if (rest === 'invest/whatif' && method === 'GET') return send(res, 200, finance.whatIf(q));
+            if (rest === 'chat' && method === 'GET') return send(res, 200, finance.chatView());
+            if (rest === 'chat' && method === 'POST') { await finance.chatSend((await body(8 * 1024)).text); return send(res, 200, finance.chatView()); }
+            if (rest === 'chat/clear' && method === 'POST') return send(res, 200, finance.clearChat());
+            if ((fm = rest.match(/^chat\/(m[0-9a-f]{8})\/(confirm|dismiss)$/)) && method === 'POST') return send(res, 200, fm[2] === 'confirm' ? finance.confirmCard(fm[1]) : finance.dismissCard(fm[1]));
+            if (rest === 'agent' && method === 'GET') return send(res, 200, finance.agentView());
+            if (rest === 'agent/categorise' && method === 'POST') return send(res, 200, await finance.startCategorise());
+            if (rest === 'agent/email' && method === 'POST') return send(res, 200, await finance.startEmail());
+            if (rest === 'checkins' && method === 'GET') { finance.makeCheckins(); return send(res, 200, { checkins: finance.checkinsView() }); }
+            if ((fm = rest.match(/^checkins\/(c[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.answerCheckin(fm[1], await body()));
+            if (rest === 'patterns' && method === 'GET') return send(res, 200, finance.patterns());
+            if (rest === 'plans' && method === 'GET') return send(res, 200, { plans: finance.plans({ status: q.status || null }) });
+            if (rest === 'plans' && method === 'POST') return send(res, 201, finance.addPlan(await body()));
+            if ((fm = rest.match(/^plans\/(p[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updatePlan(fm[1], await body()));
+            if ((fm = rest.match(/^plans\/(p[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removePlan(fm[1]));
+            if (rest === 'sources/sheet' && method === 'POST') return send(res, 200, await finance.connectSheet(await body(32 * 1024)));
+            if (rest === 'sources/sheet/tabs' && method === 'POST') return send(res, 200, finance.setSheetTabs((await body()).tabs || {}));
+            if (rest === 'sources/sheet/sync' && method === 'POST') return send(res, 200, await finance.refreshSheet());
+            if (rest === 'sources/sheet/disconnect' && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm disconnecting the sheet.' }); return send(res, 200, finance.disconnectSheet()); }
+            if (rest === 'settings' && method === 'POST') return send(res, 200, finance.setSettings(await body()));
+            if (rest === 'accounts' && method === 'GET') return send(res, 200, { accounts: finance.accounts() });
+            if (rest === 'accounts' && method === 'POST') return send(res, 201, finance.addAccount(await body()));
+            if ((fm = rest.match(/^accounts\/(a[0-9a-f]{8})$/)) && method === 'POST') return send(res, 200, finance.updateAccount(fm[1], await body()));
+            if ((fm = rest.match(/^accounts\/(a[0-9a-f]{8})\/delete$/)) && method === 'POST') { const b = await body(); if (b.confirm !== true) return send(res, 400, { error: 'Confirm removing the account and its transactions.' }); return send(res, 200, finance.removeAccount(fm[1])); }
+            if (rest === 'preview' && method === 'POST') return send(res, 200, finance.preview(await body(12 * 1024 * 1024)));
+            if (rest === 'import' && method === 'POST') return send(res, 200, finance.importFile(await body(12 * 1024 * 1024)));
+            if (rest === 'imports' && method === 'GET') return send(res, 200, { imports: finance.imports(q.account) });
+            if ((fm = rest.match(/^imports\/(i[0-9a-f]{8})\/undo$/)) && method === 'POST') return send(res, 200, finance.undoImport(fm[1]));
+            if (rest === 'tx' && method === 'GET') return send(res, 200, finance.transactions({ ...q, toCheck: q.toCheck === '1' }));
+            if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})$/)) && method === 'GET') return send(res, 200, finance.transaction(fm[1]));
+            if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/(category|tags|note)$/)) && method === 'POST') { const b = await body(); return send(res, 200, fm[2] === 'category' ? finance.setCategory(fm[1], b) : fm[2] === 'tags' ? finance.setTags(fm[1], b.tags) : finance.setNote(fm[1], b.note)); }
+            if (rest === 'check' && method === 'GET') return send(res, 200, { merchants: finance.toCheck(Number(q.limit) || 50), count: finance.toCheckCount() });
+            if (rest === 'merchant' && method === 'POST') { const b = await body(); return send(res, 200, finance.learnMerchant(String(b.merchant || ''), String(b.category || ''))); }
+            if (rest === 'rules' && method === 'GET') return send(res, 200, { rules: finance.rules() });
+            if (rest === 'rules' && method === 'POST') return send(res, 201, finance.addRule(await body()));
+            if ((fm = rest.match(/^rules\/(r[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeRule(fm[1]));
+            if (rest === 'tags' && method === 'GET') return send(res, 200, { tags: finance.allTags() });
+            if (rest === 'income' && method === 'GET') return send(res, 200, { candidates: finance.incomeCandidates() });
+            if (rest === 'log' && method === 'GET') return send(res, 200, { log: finance.readLog(200) });
+            return send(res, 404, { error: 'Not found.' });
+        }
         // Job Hunt (lib/jobs.js). Files go up as base64 in JSON (CVs, application documents).
         jobs.setAgentRunner(jobsRunner);
         if (p === '/api/jobs' || p.startsWith('/api/jobs/')) {
@@ -1406,6 +1537,42 @@ activity.setOwner({ seen: () => devices.lastForeground(), onWarn: () => {
     pushLib.sendAll({ title: 'Box going idle', body: 'Nothing is working and it will power off in about 5 minutes.', category: 'autostop', thread: 'box', source: 'box', collapse: 'autostop', actions: [{ fn: 'box.keepAlive', title: 'Keep on 1 h', inputs: { hours: 1 } }] }).catch(() => {});
 } });
 // Alerts also go to the phone app, end-to-end encrypted (push.js), with the same per-kind switches.
+finance.setNotifier((text, o = {}) => alerts.notify('finance', text, { key: o.key || null, quietMs: o.quietMs ?? 10 * 60_000 }));
+finance.startTicker();
+// Finance agents: one-shot, as the agent user, in /Finance, with the finance tools only.
+finance.setAgentRunner({ run: async (prompt, base) => { const name = `${base}-${Math.random().toString(36).slice(2, 5)}`; await shells.create({ name, kind: 'agent', agent: 'claude', model: '', runAs: 'agent', session: 'finance', cwd: path.relative(config.root, finance.ROOT) || 'Finance', firstPrompt: prompt, oneshot: true }); return name; }, isAlive: n => !!shells.shellMeta(n) });
+finance.startAgentWatch();
+const financeEvents = new Set(); let financeEventT = null;
+finance.setChangedHook(() => { try { surfacesLib.changed('finance'); } catch (e) { log('finance', `surfaces: ${e.message}`); } if (!financeEventT) financeEventT = setTimeout(() => { financeEventT = null; for (const r of financeEvents) { try { r.write(`event: changed\ndata: ${Date.now()}\n\n`); } catch { financeEvents.delete(r); } } }, 800); });
+// Shortcut actions from the box itself: what is running, and tasks ("do this and give me the result").
+shortcutsKit.register('box', { id: 'status', title: 'What is running on the box', description: 'One line: open shells, services running, load and memory.', method: 'GET', level: 'read', output: 'text', inputs: [],
+    run: async () => {
+        const sv = (await services.list().catch(() => [])).filter(x => x.running || x.status === 'running' || x.state === 'running');
+        const n = (await shells.list().catch(() => [])).length; const mem = 1 - os.freemem() / os.totalmem();
+        return { text: `${n} shell${n === 1 ? '' : 's'} open; ${sv.length} service${sv.length === 1 ? '' : 's'} running${sv.length ? ` (${sv.slice(0, 4).map(x => x.name || x.slug).join(', ')}${sv.length > 4 ? '…' : ''})` : ''}; load ${os.loadavg()[0].toFixed(2)}; memory ${Math.round(mem * 100)}% used.` };
+    } });
+shortcutsKit.register('tasks', { id: 'start', title: 'Start a task (an agent does it)', description: 'Hands a job to an agent ("summarise my research notes", "find train times") and answers with the task id; ask for the result with "Get a task result". The agent works as the agent user.', method: 'POST', level: 'act', output: 'json', inputs: [{ name: 'prompt', title: 'What to do', from: 'Ask for Input (Text)' }],
+    run: async i => { if (!i.prompt) { const e = new Error('Say what to do.'); e.status = 400; throw e; } const t = await tasks.create({ prompt: i.prompt, from: 'shortcut', title: i.prompt.slice(0, 60) }); return { text: `Started task ${t.id}.`, data: { id: t.id, status: t.status } }; } });
+shortcutsKit.register('tasks', { id: 'result', title: 'Get a task result', description: 'The result of a task (waits up to 25 seconds if it is still working).', method: 'GET', level: 'read', output: 'text', inputs: [{ name: 'id', title: 'Task id', from: 'the id from "Start a task" (Get Dictionary Value: data, then id)' }],
+    run: async i => {
+        let t = tasks.get(i.id); if (!t) { const e = new Error('No such task.'); e.status = 404; throw e; }
+        if (['working', 'asking'].includes(t.status)) t = await Promise.race([tasks.whenFinished(t.id), new Promise(r => setTimeout(() => r(tasks.get(i.id)), 25_000))]);
+        const p = tasks.view(t).primary;
+        return { text: t.status === 'done' ? String(p?.text || p?.url || p?.label || 'Done.') : t.status === 'asking' ? `The task asks: ${t.question}` : `Still ${t.status}.`, data: { id: t.id, status: t.status } };
+    } });
+// The Shortcut designer: a one-shot agent (agent user, scratch folder) with the shortcuts tools only. It proposes; the
+// person creates. The steps always come from the actions' own templates.
+let design = { status: 'idle' };
+function designState() { const d = shortcutsKit.designed(); const fresh = d && d.at >= (design.started || 0); const running = !!design.shell && !!shells.shellMeta(design.shell) && !fresh; return { status: running ? 'running' : fresh ? 'done' : design.started ? 'stopped' : 'idle', request: design.text || null, proposal: fresh ? d : null }; }
+async function startDesign(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1000); if (!t) { const e = new Error('Describe the Shortcut you want.'); e.status = 400; throw e; }
+    if (design.shell && shells.shellMeta(design.shell) && designState().status === 'running') { const e = new Error('The designer is already working on one.'); e.status = 409; throw e; }
+    const name = `sc-design-${Math.random().toString(36).slice(2, 6)}`;
+    const prompt = `You design iPhone Shortcuts for this PlatOpypus box. The person wants: «${t}»\n\n1. list_actions and list_triggers (MCP server "shortcuts"). Only those actions exist; you cannot add any.\n2. Pick the trigger and up to 4 actions that do what they asked, with what to put in each input in Shortcuts (for a Wallet trigger, the Shortcut Input fields).\n3. propose_shortcut once: a short name, the trigger, the calls, an ending (show, speak, notify or none) and a one-line note. If nothing fits, propose_shortcut with "missing" saying what would be needed and no calls.\nDo nothing else: do not create files, run commands or use the web.`;
+    await shells.create({ name, kind: 'agent', agent: 'claude', model: '', runAs: 'agent', session: 'shortcuts', firstPrompt: prompt, oneshot: true });
+    design = { shell: name, started: Date.now(), text: t }; return designState();
+}
+
 alerts.setPushHook(async (kind, text, extra) => {
     const [first, ...rest] = String(text).split('\n');
     // Web Push (the PWA): lock screens show it, so short and without details (no commands, addresses or Vault names).

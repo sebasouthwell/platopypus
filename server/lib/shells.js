@@ -17,6 +17,7 @@ import * as labLib from './lab.js';
 import * as clineLib from './cline.js';
 import * as casesLib from './cases.js';
 import * as jobsLib from './jobs.js';
+import * as financeLib from './finance/index.js';
 import * as secProfile from './profile.js';
 import { trustFolder } from './trust.js';
 import { tmux as tmuxCmd } from './tmux.js';
@@ -76,15 +77,16 @@ export async function create({ name, kind = 'shell', cwd = '', agent, yolo = fal
         if (!firstPrompt || !String(firstPrompt).trim()) throw httpError(400, 'One-shot runs need a message.');
         // A one-shot normally gets a throwaway folder. A research one answers a question inside its topic instead.
         // A Conspiracy run works its case (as the agent user only: it is auto-approved; checked below).
-        if (session !== 'research' && session !== 'case' && session !== 'jobs' && session !== 'selfcheck') scratch = true;
+        if (session !== 'research' && session !== 'case' && session !== 'jobs' && session !== 'finance' && session !== 'selfcheck') scratch = true;
     }
     // Default: agents and Remote Control run without root once their logins live with the agent user; plain shells as root.
     if (runAs === null) runAs = (kind === 'agent' || kind === 'claude' || kind === 'remote-control') && agentUser.available() && agentUser.loginsMoved() ? 'agent' : 'root';
-    if (oneshot && (session === 'case' || session === 'jobs' || session === 'selfcheck') && runAs !== 'agent') throw httpError(400, 'This one-shot runs as the agent user (it is auto-approved, so never as root).');
+    if (oneshot && (session === 'case' || session === 'jobs' || session === 'finance' || session === 'selfcheck') && runAs !== 'agent') throw httpError(400, 'This one-shot runs as the agent user (it is auto-approved, so never as root).');
     if (firstPrompt !== null && (typeof firstPrompt !== 'string' || firstPrompt.length > 20000)) throw httpError(400, 'firstPrompt: text up to 20 000 characters.');
     if (!['root', 'agent'].includes(runAs)) throw httpError(400, 'runAs: root or agent.');
     if (oneshot && session === 'research' && runAs !== 'agent') throw httpError(412, 'Unattended research runs need the agent user (AI agents page: move logins to the agent user).');
-    if (session !== null && !['control', 'project', 'research', 'lab', 'case', 'jobs', 'selfcheck'].includes(session)) throw httpError(400, 'session: control, project, research, lab, case, jobs or selfcheck.');
+    if (session !== null && !['control', 'project', 'research', 'lab', 'case', 'jobs', 'finance', 'shortcuts', 'selfcheck'].includes(session)) throw httpError(400, 'session: control, project, research, lab, case, jobs, finance, shortcuts or selfcheck.');
+    if (session === 'shortcuts' && (!oneshot || runAs !== 'agent' || !String(name || '').startsWith('sc-design'))) throw httpError(400, 'The Shortcut designer is started by PlatOpypus only.');
     if (session === 'selfcheck' && !oneshot) throw httpError(400, 'Self-check sessions are started by PlatOpypus only.');
     // Autonomous testing with Claude: allowed, after the user has read the warning (the app asks; this enforces it).
     if (session === 'lab' && kind === 'agent' && (agent || 'claude') === 'claude' && !ackClaude) { const e = httpError(428, 'Using Claude as a Security Lab agent needs your confirmation first.'); e.needAck = 'claude-lab'; throw e; }
@@ -150,6 +152,11 @@ export async function create({ name, kind = 'shell', cwd = '', agent, yolo = fal
         } else if (session === 'jobs') {
             if (!jobsLib.inJobs(dir)) throw httpError(400, 'A Job Hunt session starts in the Job Hunt folder: open it under Apps, Job Hunt.');
             security = 'jobs'; sessionEnv = { PORTHOLE_SESSION: 'jobs', PORTHOLE_SECURITY_LEVEL: 'jobs', PORTHOLE_SECURITY_FILE: path.join(jobsLib.ROOT, '.platopypus', 'jobs.md'), PORTHOLE_PROJECT_ROOT: jobsLib.ROOT };
+        } else if (session === 'shortcuts') {
+            sessionEnv = { PORTHOLE_SESSION: 'shortcuts' };
+        } else if (session === 'finance') {
+            if (!financeLib.inFinance(dir)) throw httpError(400, 'A Finance session starts in the Finance folder: open it under Apps, Finance.');
+            security = 'finance'; sessionEnv = { PORTHOLE_SESSION: 'finance', PORTHOLE_SECURITY_LEVEL: 'finance', PORTHOLE_SECURITY_FILE: path.join(financeLib.ROOT, '.platopypus', 'finance.md'), PORTHOLE_PROJECT_ROOT: financeLib.ROOT };
         } else if (session === 'research') {
             const slug = research.topicOf(dir); if (!slug) throw httpError(400, 'A research session starts inside a topic: open one under Research first.');
             const tdir = path.join(research.ROOT, slug);

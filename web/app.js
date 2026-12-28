@@ -264,6 +264,7 @@ function push(page) {
     if (page === 'alerts') loadAlerts().catch(e => toast(e.message, true));
     if (page === 'backups') loadBackups().catch(e => toast(e.message, true));
     if (page === 'schedules') loadSchedules().catch(e => toast(e.message, true));
+    if (page === 'shortcuts') shortcutsUI().then(m => m.load()).catch(e => toast(e.message, true));
     if (page === 'selfcheck') selfcheckUI().then(m => m.load()).catch(e => toast(e.message, true));
     if (page === 'prompts') promptsUI().then(m => m.loadPrompts()).catch(e => toast(e.message, true));
     if (['research', 'cases', 'jobs', 'lab'].includes(page)) handoffUI().then(m => m.render(page)).catch(() => {});
@@ -271,6 +272,7 @@ function push(page) {
     if (page === 'lab') loadLab().catch(e => toast(e.message, true));
     if (page === 'cases') casesUI().then(m => m.loadCases()).catch(e => toast(e.message, true));
     if (page === 'jobs') jobsUI().then(m => m.loadJobs()).catch(e => toast(e.message, true));
+    if (page === 'finance') financeUI().then(m => m.load()).catch(e => toast(e.message, true));
     if (page === 'agents') loadAgents().catch(e => toast(e.message, true));
     if (page === 'github') loadGithub().catch(e => toast(e.message, true));
 }
@@ -3531,7 +3533,7 @@ async function loadApps() {
     </div>`).join('') + '<p class="note app-more">More apps are on the way.</p>';
     for (const a of apps) {
         const card = $(`[data-app="${a.id}"]`, box);
-        const open = $('[data-open]', card); if (open) open.onclick = () => (a.id === 'research' ? openResearch() : a.id === 'lab' ? openLab() : a.id === 'cases' ? openCases() : a.id === 'jobs' ? openJobs() : null);
+        const open = $('[data-open]', card); if (open) open.onclick = () => (a.id === 'research' ? openResearch() : a.id === 'lab' ? openLab() : a.id === 'cases' ? openCases() : a.id === 'jobs' ? openJobs() : a.id === 'finance' ? openFinance() : null);
         const add = $('[data-add]', card); if (add) add.onclick = async () => { add.disabled = true; try { await api(`/api/addons/${a.id}/add`, { method: 'POST', body: {} }); toast(`Adding ${a.title}…`); } catch (ex) { toast(ex.message, true); } loadApps().catch(() => {}); };
         const rm = $('[data-remove]', card); if (rm) rm.onclick = async () => { if (!(await confirmDialog({ title: `Remove ${a.title}?`, text: `${a.title} disappears from PlatOpypus. Your ${a.id === 'research' ? 'topics, papers and sources stay on the box' : 'data stays on the box'}, and so do the installed packages; add it again any time.`, action: 'Remove app' }))) return; try { await api(`/api/addons/${a.id}/remove`, { method: 'POST', body: {} }); toast(`${a.title} removed`); } catch (ex) { toast(ex.message, true); } loadApps().catch(() => {}); };
         const show = $('[data-showlog]', card); if (show) show.onclick = async () => { const pre = $('[data-log]', card); pre.hidden = false; pre.textContent = (await api(`/api/addons/${a.id}/log`)).log || '(nothing was written)'; };
@@ -3569,6 +3571,16 @@ async function jobsUI() {
     return jobsMod;
 }
 function openJobs() { go('apps'); push('jobs'); }
+// ---------- Shortcuts (web/shortcuts.js, loaded when first opened) ----------
+let shortcutsMod = null;
+async function shortcutsUI() { if (!shortcutsMod) { shortcutsMod = await import(`/shortcuts.js?v=${ASSET_V}`); shortcutsMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, qrDataUrl, $, $$ }); } return shortcutsMod; }
+// ---------- Finance (web/finance.js, loaded when first opened) ----------
+let financeMod = null;
+async function financeUI() {
+    if (!financeMod) { financeMod = await import(`/finance.js?v=${ASSET_V}`); financeMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, qrDataUrl, shortcutsUI, $, $$ }); }
+    return financeMod;
+}
+function openFinance() { go('apps'); push('finance'); }
 // ---------- AI prompts (web/prompts.js, loaded when first opened) ----------
 let promptsMod = null;
 async function promptsUI() { if (!promptsMod) { promptsMod = await import(`/prompts.js?v=${ASSET_V}`); promptsMod.setup({ api, esc, icon, openDialog, confirmDialog, toast, push, go, state, $, $$ }); } return promptsMod; }
@@ -3867,6 +3879,7 @@ $('#cases-back').addEventListener('click', () => go('apps'));
 $('#files-settings').addEventListener('click', async () => { await loadFilePrefs(); filesSettingsDialog(); });
 $('#case-back').addEventListener('click', () => openCases());
 $('#jobs-back').addEventListener('click', () => go('apps'));
+$('#fin-back').addEventListener('click', () => go('apps'));
 $('#jobs-activity').addEventListener('click', () => jobsUI().then(m => m.loadJobs('log')).catch(e => toast(e.message, true)));
 $('#jobs-setup').addEventListener('click', () => jobsUI().then(m => m.loadJobs('setup')).catch(e => toast(e.message, true)));
 $('#case-refresh').addEventListener('click', () => casesUI().then(m => m.loadCase()).catch(e => toast(e.message, true)));

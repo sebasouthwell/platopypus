@@ -28,11 +28,12 @@ export const KINDS = [
     { key: 'task', title: 'Tasks', sub: 'A task asked you something, got stuck, or finished (from the app, a Shortcut or the web page).', def: true },
     { key: 'handoff', title: 'Hand-offs between apps', sub: 'An agent proposed work for Research, Conspiracy, Job Hunt or Security Lab, or a handed-off job finished.', def: true },
     { key: 'selfcheck', title: 'Self-check', sub: 'A scheduled self-check found something new, or a fix run finished.', def: true },
+    { key: 'finance', title: 'Finance', sub: 'Limits passed or heading past, an account that will be short for a bill, a bank connection that stopped, and (if you turn them on in Finance) payments as they happen.', def: true },
     { key: 'egress', title: 'Connections to somewhere new', sub: 'An agent or a service connected to a host it has not used before.', def: false },
     { key: 'credential', title: 'Agents using Vault values', sub: 'Every vault run and vault get by an agent. Can be busy.', def: false },
     { key: 'commit', title: 'Agent commits', sub: 'A commit by an agent in a project under /Projects.', def: false },
 ];
-const ICON = { agent: '🙋', task: '✅', handoff: '🤝', selfcheck: '🩺', root: '🔐', signin: '🔑', link: '🌐', crash: '💥', limit: '🧯', autostop: '🌙', research: '📚', backup: '💾', schedule: '⏰', egress: '📡', credential: '🗝', commit: '📝', test: '✅' };
+const ICON = { finance: '💷', agent: '🙋', task: '✅', handoff: '🤝', selfcheck: '🩺', root: '🔐', signin: '🔑', link: '🌐', crash: '💥', limit: '🧯', autostop: '🌙', research: '📚', backup: '💾', schedule: '⏰', egress: '📡', credential: '🗝', commit: '📝', test: '✅' };
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 function load() { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } }
