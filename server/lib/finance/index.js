@@ -1141,7 +1141,7 @@ function quickCheck(day, o, per, week, hist, elapsed) {
     // Yesterday's lines that have no tag, label or note yet: a quick "tag yesterday?" the day after.
     let yesterday = null;
     const yd = addDays(day, -1);
-    const yl = S.all(`SELECT id, amount_home, category, label, note FROM tx WHERE kind = 'spend' AND amount < 0 AND booked = ? AND COALESCE(category, '') NOT IN ('housing', 'bills', 'subscriptions')`, yd);
+    const yl = S.all(`SELECT id, amount_home, category, label, note FROM tx WHERE kind = 'spend' AND amount < 0 AND booked = ? AND COALESCE(category, '') NOT IN ('housing', 'bills', 'subscriptions', 'pay-later', 'saving', 'investing', 'fees')`, yd);
     if (yl.length) {
         const untagged = yl.filter(t => !t.label && !t.note && !S.get('SELECT 1 FROM tx_tags WHERE tx = ?', t.id));
         if (untagged.length) {

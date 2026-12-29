@@ -633,8 +633,10 @@ if (r.body.available) {
 
 // 6k. One-shot runs: shell ends by itself, output kept, scratch folder removed (fake agent binary on PATH is not
 // needed: a bad first message makes Claude print mode exit at once in the test image, which is enough for the lifecycle).
-r = await call('/api/shells', { method: 'POST', body: { name: 'once-smoke', kind: 'agent', agent: 'antigravity', firstPrompt: 'x', oneshot: true } });
-check('one-shot refuses agents without a non-interactive mode', r.status === 400);
+// Every agent has a non-interactive mode now (Antigravity since 2.18.1), so the refusal is checked with a plain shell.
+r = await call('/api/shells', { method: 'POST', body: { name: 'once-bad', kind: 'shell', firstPrompt: 'x', oneshot: true } });
+if (r.status === 201) await call('/api/shells/once-bad', { method: 'DELETE' }).catch(() => {});
+check('one-shot refuses a shell that is not an agent', r.status === 400, `${r.status}`);
 r = await call('/api/shells', { method: 'POST', body: { name: 'once-smoke', kind: 'agent', agent: 'claude', firstPrompt: 'reply with the word ok', oneshot: true, runAs: 'root', session: 'project' } });
 check('one-shot shell starts in a scratch folder', r.status === 201 && /\/scratch\//.test(r.body.cwd), `${r.status} ${JSON.stringify(r.body).slice(0, 140)}`);
 { const { execFileSync } = await import('node:child_process'); try { execFileSync('tmux', ['-L', TSOCK, 'kill-session', '-t', 'once-smoke']); } catch { /* already ended */ } }

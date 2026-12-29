@@ -1390,6 +1390,9 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.44.5**: "Tag yesterday?" leaves out pay-later instalments, saving, investing and fees (nothing to tag there).
+  CI: the smoke suite's one-shot refusal check used Antigravity, which has run one-shots since 2.18.1, so it failed
+  and left a shell behind that failed the next two checks; it now checks a plain shell.
 - **2.44.4**: **Today is a quick check in the moment.** Three gauges: left today, this week (Monday to Sunday: a
   weekly budget set in Settings, or what is left to payday shared over the weeks) and until payday, each with a mark for
   where a usual day or week would be by now; when nothing is left to share out, today and the week show spending
