@@ -2384,3 +2384,26 @@ body.cx { min-height: 100%; }
 }
 .fin-bw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .fin-bwr { position: sticky; top: 8px; }
+
+/* Finance: tag cloud (Patterns card on a phone; above the table on wide Spending). Colour marks a group only. */
+.fin-tc { container-type: inline-size; }
+.fin-tch { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.fin-tch > b { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.fin-tch > b svg.i { width: 18px; height: 18px; color: var(--brass); }
+.fin-tcspan { margin: -2px 0 10px; }
+.fin-tcseg { display: inline-flex; gap: 2px; padding: 2px; background: var(--sea-2); border: 1px solid var(--rail); border-radius: 9px; }
+.fin-tcseg button { font-size: 12px; padding: 3px 9px; border-radius: 7px; color: var(--mist); background: none; border: 0; min-height: 0; }
+.fin-tcseg button.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+.fin-tcloud { background: var(--sea-2); border: 1px solid var(--rail); border-radius: 16px; padding: 12px 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: center; }
+.fin-tcl { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; justify-content: center; padding: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.03); }
+.fin-tct { background: none; border: 0; padding: 0 1px; min-height: 0; font-weight: 650; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; cursor: pointer; border-radius: 6px; }
+.fin-tct:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.fin-tct.on { outline: 2px solid var(--brass); outline-offset: 3px; }
+.fin-tct.g1 { color: #6fb2f5; } .fin-tct.g2 { color: #f08a52; } .fin-tct.g3 { color: #3fcba9; } .fin-tct.g4 { color: #e3ad3a; } .fin-tct.g5 { color: #aab3c2; }
+.fin-tctip { margin-top: 10px; background: var(--sea-2); border: 1px solid rgba(240,184,64,.45); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+.fin-tctip .r { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 6px 0 4px; font-size: 12.5px; color: var(--mist); }
+.fin-tctip .r b { color: var(--foam); text-align: right; font-variant-numeric: tabular-nums; }
+.fin-tctip .text-btn { color: var(--brass); padding-left: 0; }
+.fin-tc.wide { margin-bottom: 12px; }
+.fin-tc.wide .fin-tcloud { padding: 16px 14px; gap: 10px 14px; }
+.fin-tcnote { margin: 8px 2px 0; }

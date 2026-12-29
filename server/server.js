@@ -994,6 +994,7 @@ async function handle(req, res) {
             if (rest === 'rules' && method === 'POST') return send(res, 201, finance.addRule(await body()));
             if ((fm = rest.match(/^rules\/(r[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeRule(fm[1]));
             if (rest === 'tags' && method === 'GET') return send(res, 200, { tags: finance.allTags() });
+            if (rest === 'tags/cloud' && method === 'GET') return send(res, 200, finance.tagCloud({ span: String(q.span || 'period') }));
             if (rest === 'income' && method === 'GET') return send(res, 200, { candidates: finance.incomeCandidates() });
             if (rest === 'log' && method === 'GET') return send(res, 200, { log: finance.readLog(200) });
             return send(res, 404, { error: 'Not found.' });

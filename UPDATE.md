@@ -1390,6 +1390,14 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.46.0**: **Finance: your tags as a cloud.** Each tag is sized by what its lines cost (or by how many lines have
+  it), and tags that keep turning up on the same lines sit together in one group, so a trip's tags or a hobby's read
+  as one. Two tags join when they share at least 2 lines and at least 40% of the smaller one's lines; the strongest
+  pairs join first and a group stops at 6 tags. Colour only marks the first four groups (the rest stay grey). Span:
+  this pay period, this year or all time. On a phone it's a card at the top of Patterns: pick a tag for its total, the
+  tags it goes with, where it's mostly spent and a link to its lines. On wide Spending, "Show as a cloud" in the
+  filter rail puts it above the table and picking a tag filters the table. New `GET /api/finance/tags/cloud?span=`.
+  Also adds the missing tag icon to the sprite.
 - **2.45.0**: **Finance on a wide screen.** The phone layout is unchanged; from about 760px of page width:
   Today is three columns (the numbers to decide with, where it has gone and the latest payments, then tag yesterday,
   coming up and check-ins). Spending is a table with a filter rail (categories with this pay period's totals, tags

@@ -218,11 +218,12 @@ function spendWideHTML({ r, tg, ac, srcs, SRC_T, cur, byDay, reviewHTML }) {
         <h4>Categories <span>this pay period</span></h4>
         ${used.map(catRow).join('')}
         ${rest.length ? `<details class="fin-more"><summary>${rest.length} more</summary>${rest.map(c => fi(c.id, c.title, '', false)).join('')}</details>` : ''}
-        ${tg.tags.length ? `<h4>Tags</h4>${tg.tags.slice(0, 14).map(t => fi(`#${t.tag}`, `#${t.tag}`, String(t.count), S.tag === t.tag)).join('')}` : ''}
+        ${tg.tags.length ? `<h4>Tags</h4><button class="fin-fi fin-tctog" data-tctog aria-pressed="${tcOpen()}"><i></i><span>${tcOpen() ? 'Hide the cloud' : 'Show as a cloud'}</span><b></b></button>${tg.tags.slice(0, 14).map(t => fi(`#${t.tag}`, `#${t.tag}`, String(t.count), S.tag === t.tag)).join('')}` : ''}
         <h4>Account</h4>
         <div class="fin-filters col"><select data-facc><option value="">All accounts</option>${ac.accounts.map(a => `<option value="${a.id}" ${S.acc === a.id ? 'selected' : ''}>${C.esc(a.name)}</option>`).join('')}</select>${srcs.length > 1 ? `<select data-fsrc><option value="">From anywhere</option>${srcs.map(x => `<option value="${x}" ${S.src === x ? 'selected' : ''}>${C.esc(SRC_T[x] || x)}</option>`).join('')}</select>` : ''}</div>
       </nav>
       <div class="fin-swmain">
+        ${tg.tags.length && tcOpen() ? '<div class="fin-card fin-tc wide" data-tc></div>' : ''}
         ${reviewHTML}
         <div class="fin-tbl">
           ${ticked.length ? `<div class="fin-bulk"><b>${ticked.length} ticked</b><span class="muted">${C.esc(money(ticked.reduce((s, t) => s + t.amountHome, 0), cur, { sign: true }))}</span><span class="sp"></span>
@@ -252,6 +253,9 @@ function wireSpendWide(el, r) {
     if (spSel && !r.items.some(t => t.id === spSel)) spSel = null;
     if (!spSel && r.items.length) spSel = (r.items.find(t => !t.category && !KIND_TAG[t.kind]) || r.items[0]).id;
     const re = () => renderSpending(el).catch(e => C.toast(e.message, true));
+    el.querySelector('[data-tctog]')?.addEventListener('click', () => { localStorage.setItem(TC_OPEN, tcOpen() ? '0' : '1'); re(); });
+    const tc = el.querySelector('[data-tc]');
+    if (tc) tagCloud(tc, { wide: true, onPick: g => { S.tag = g; S.cat = ''; S.check = false; S.q = ''; S.page = 0; S.chatLines = ''; re(); } }).catch(() => {});
     el.querySelectorAll('.fin-tr.ln').forEach(row => row.addEventListener('click', e => { if (e.target.closest('input')) return; spSelect(el, row.dataset.tx); }));
     el.querySelectorAll('[data-tick]').forEach(b => b.onchange = () => { if (b.checked) spTicks.add(b.dataset.tick); else spTicks.delete(b.dataset.tick); re(); });
     el.querySelector('[data-tickall]')?.addEventListener('change', e => { for (const t of r.items) { if (e.target.checked) spTicks.add(t.id); else spTicks.delete(t.id); } re(); });
@@ -601,6 +605,7 @@ async function renderPatterns(el) {
     const maxG = Math.max(1, ...w.grid.flat());
     const mon = m => new Date(m + '-01T12:00:00Z').toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
     el.innerHTML = `
+      <div class="fin-card fin-pat fin-tc" data-tc></div>
       <div class="fin-card fin-pat"><h3>${C.icon('zap')}Nights out</h3>
         <p class="muted small">Evenings with bars or clubs, plus late food and taxis that night, grouped per night.${n.nights.length ? ` <b>About ${n.perMonth || 0} a month, ${C.esc(money(n.avgNight, cur, { whole: true }))} a night.</b>` : ''}</p>
         ${n.tonight ? `<div class="fin-tonight"><b>Tonight: ${C.esc(money(n.tonight.total, cur))}</b><span class="muted small">${n.tonight.places} place${n.tonight.places === 1 ? '' : 's'}${n.tonight.taxis ? ' + taxi' : ''}${n.tonight.first ? ` · since ${C.esc(n.tonight.first)}` : ''}</span></div>` : ''}
@@ -620,8 +625,45 @@ async function renderPatterns(el) {
         <div class="fin-night"><span>All ${rp.count} repeat payments</span><b>${C.esc(money(rp.repeatsMonthly, cur, { whole: true }))} / month</b></div>
         ${rp.newOnes.map(x => `<div class="fin-night"><span>New: ${C.esc(merchantTitle(x.merchant))} since ${C.esc(fmtDay(x.first))}</span><b>${C.esc(money(x.amount, cur))}</b></div>`).join('')}
       </div>`;
+    tagCloud(el.querySelector('[data-tc]')).catch(() => {});
 }
 const merchantTitle = k => String(k || '').replace(/\b\w/g, c => c.toUpperCase());
+
+// ---------- tag cloud ----------
+// Each tag sized by what it cost (or by its number of lines), tags that share lines kept together in one group.
+// Colour only marks the group (the first four groups; the rest stay grey, never a fifth hue); size carries the amount
+// and the picked tag's figures are spelled out. On a phone it's a card on Patterns; on wide Spending it sits above
+// the table and picking a tag filters the table.
+const TC = { by: 'spent', span: 'year', sel: '' };
+const TC_OPEN = 'plato.fin.tagcloud';
+const tcOpen = () => localStorage.getItem(TC_OPEN) === '1';
+async function tagCloud(host, { wide = false, onPick = null } = {}) {
+    const r = await fget(`/api/finance/tags/cloud?span=${TC.span}`); if (!host.isConnected) return;
+    const cur = S.ov.homeCurrency;
+    if (!wide && !r.tags.length && TC.span === 'all') { host.hidden = true; return; }
+    const val = t => TC.by === 'count' ? t.count : Math.max(0, t.spent);
+    const max = Math.max(1, ...r.tags.map(val));
+    const [lo, hi] = wide ? [12, 38] : [12, 30];
+    const by = new Map(r.tags.map(t => [t.tag, t]));
+    const picked = wide ? S.tag : TC.sel;
+    const sum = t => `${money(Math.max(0, t.spent), cur, { whole: true })} on ${t.count} line${t.count === 1 ? '' : 's'}`;
+    const word = t => `<button class="fin-tct g${t.cluster >= 0 && t.cluster < 4 ? t.cluster + 1 : 5} ${picked === t.tag ? 'on' : ''}" data-tct="${C.esc(t.tag)}" style="font-size:${Math.round(lo + (hi - lo) * Math.sqrt(val(t) / max))}px" title="#${C.esc(t.tag)}: ${C.esc(sum(t))}" aria-pressed="${picked === t.tag}">#${C.esc(t.tag)}</button>`;
+    const inGroup = new Set(r.clusters.flat());
+    const seg = (k, opts) => `<span class="fin-tcseg" role="group">${opts.map(([v, l]) => `<button data-tcseg="${k}" data-v="${v}" class="${TC[k] === v ? 'on' : ''}" aria-pressed="${TC[k] === v}">${l}</button>`).join('')}</span>`;
+    const sel = !wide && TC.sel && by.get(TC.sel);
+    host.innerHTML = `<div class="fin-tch"><b>${C.icon('tag')}${wide ? 'Tags' : 'Your tags'}</b>${seg('by', [['spent', 'Spent'], ['count', 'Lines']])}</div>
+      <div class="fin-tcspan">${seg('span', [['period', 'Pay period'], ['year', 'This year'], ['all', 'All time']])}</div>
+      ${r.tags.length ? `<div class="fin-tcloud">${r.clusters.map(c => `<div class="fin-tcl">${c.map(t => word(by.get(t))).join('')}</div>`).join('')}${r.tags.filter(t => !inGroup.has(t.tag)).map(word).join('')}</div>`
+        : `<p class="muted small">No tagged lines ${TC.span === 'period' ? 'this pay period' : TC.span === 'year' ? 'this year' : 'yet'}.</p>`}
+      ${sel ? `<div class="fin-tctip"><b>#${C.esc(sel.tag)}</b> · ${C.esc(sum(sel))} since ${C.esc(fmtDay(sel.since))}
+        ${sel.with.length || sel.top ? `<div class="r">${sel.with.length ? `<span>Goes with</span><b>${sel.with.map(w => `#${C.esc(w.tag)} ${w.n}`).join(' · ')}</b>` : ''}${sel.top ? `<span>Most at</span><b>${C.esc(sel.top.name)}, ${sel.top.n}</b>` : ''}</div>` : ''}
+        <button class="text-btn small" data-tcgo>See its lines ›</button></div>` : ''}
+      ${wide ? '<p class="muted small fin-tcnote">Hover a tag for its total; click it to show just its lines below.</p>' : ''}`;
+    const again = () => tagCloud(host, { wide, onPick }).catch(e => C.toast(e.message, true));
+    host.querySelectorAll('[data-tcseg]').forEach(b => b.onclick = () => { TC[b.dataset.tcseg] = b.dataset.v; again(); });
+    host.querySelectorAll('[data-tct]').forEach(b => b.onclick = () => { const g = b.dataset.tct; if (wide && onPick) onPick(g === S.tag ? '' : g); else { TC.sel = TC.sel === g ? '' : g; again(); } });
+    host.querySelector('[data-tcgo]')?.addEventListener('click', () => { S.tag = TC.sel; S.cat = ''; S.q = ''; S.check = false; S.page = 0; S.chatLines = ''; load('spending'); });
+}
 
 // ---------- plans ----------
 async function renderPlans(el) {

@@ -304,6 +304,39 @@ export function setTags(tid, tags, by = 'phone') {
 }
 export function allTags() { return S.all('SELECT tag, COUNT(*) n FROM tx_tags GROUP BY tag ORDER BY n DESC LIMIT 200').map(r => ({ tag: r.tag, count: r.n })); }
 
+// The tag cloud: each tag's lines and spend over a span, and clusters of tags that turn up on the same lines.
+// Two tags join when they share at least 2 lines and at least 40% of the smaller one's lines; strongest pairs
+// merge first and a cluster stops growing at 6 tags, so one everyday tag can't chain everything into one group.
+export function tagCloud({ span = 'period', day = today() } = {}) {
+    const sp = ['period', 'year', 'all'].includes(span) ? span : 'period';
+    const start = sp === 'period' ? Pay.period(settings().payday, day).start : sp === 'year' ? `${day.slice(0, 4)}-01-01` : '0000-01-01';
+    const rows = S.all(`SELECT g.tag, t.id, t.amount_home a, t.kind, t.merchant, t.label, t.booked FROM tx_tags g JOIN tx t ON t.id = g.tx WHERE t.booked >= ? AND t.booked <= ? AND t.kind != 'transfer'`, start, day);
+    const by = new Map(); const lines = new Map();
+    for (const r of rows) {
+        let g = by.get(r.tag); if (!g) by.set(r.tag, g = { tag: r.tag, count: 0, spent: 0, since: r.booked, shops: new Map() });
+        g.count++; if (r.kind === 'spend') g.spent -= r.a; if (r.booked < g.since) g.since = r.booked;
+        const shop = C.merchantName(r.merchant); if (shop) g.shops.set(shop, (g.shops.get(shop) || 0) + 1);
+        if (!lines.has(r.id)) lines.set(r.id, []); lines.get(r.id).push(r.tag);
+    }
+    const tags = [...by.values()].sort((a, b) => b.spent - a.spent || b.count - a.count).slice(0, 60);
+    const keep = new Set(tags.map(t => t.tag));
+    const co = new Map();
+    for (const list of lines.values()) { const l = list.filter(t => keep.has(t)).sort(); for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const k = `${l[i]} ${l[j]}`; co.set(k, (co.get(k) || 0) + 1); } }
+    const n = t => by.get(t).count;
+    const pairs = [...co].map(([k, c]) => { const [a, b] = k.split(' '); return { a, b, n: c, s: c / Math.min(n(a), n(b)) }; }).filter(p => p.n >= 2 && p.s >= 0.4).sort((x, y) => y.s - x.s || y.n - x.n);
+    const of = new Map(tags.map(t => [t.tag, [t.tag]]));
+    for (const p of pairs) { const A = of.get(p.a), B = of.get(p.b); if (A === B || A.length + B.length > 6) continue; A.push(...B); for (const t of B) of.set(t, A); }
+    const clusters = [...new Set(of.values())].map(c => c.sort((a, b) => by.get(b).spent - by.get(a).spent || n(b) - n(a)))
+        .sort((x, y) => (y.length > 1) - (x.length > 1) || y.reduce((s, t) => s + by.get(t).spent, 0) - x.reduce((s, t) => s + by.get(t).spent, 0));
+    const ci = new Map(); clusters.forEach((c, i) => c.forEach(t => ci.set(t, c.length > 1 ? i : -1)));
+    const withOf = t => [...co].map(([k, c]) => { const [a, b] = k.split(' '); return a === t ? { tag: b, n: c } : b === t ? { tag: a, n: c } : null; }).filter(Boolean).sort((x, y) => y.n - x.n).slice(0, 3);
+    return {
+        span: sp, start, end: day,
+        tags: tags.map(g => { const top = [...g.shops].sort((x, y) => y[1] - x[1])[0]; return { tag: g.tag, count: g.count, spent: g.spent, since: g.since, cluster: ci.get(g.tag), top: top ? { name: top[0], n: top[1] } : null, with: withOf(g.tag) }; }),
+        clusters: clusters.filter(c => c.length > 1),
+    };
+}
+
 // ---------- transfers between own accounts ----------
 // A spend in one account and an equal credit in another within 3 days, both unpaired: a transfer (neither counts).
 export function pairTransfers(ids = null) {

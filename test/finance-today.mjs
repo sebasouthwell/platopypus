@@ -246,6 +246,24 @@ check('a bad day or an empty tag is refused', (() => { try { F.tagDay('yesterday
     check('an unknown answer id shows nothing; a malformed one is ignored', F.transactions({ chat: 'm00000000' }).total === 0 && F.transactions({ chat: "x' OR 1=1" }).total > 2);
 }
 
+// ---- the tag cloud: totals per tag, and tags that share lines kept together ----
+{
+    const ls = F.transactions({ size: 50 }).items.filter(t => t.kind === 'spend' && t.amountHome < 0).slice(0, 9);
+    check('enough spend lines to build a cloud', ls.length === 9, String(ls.length));
+    const set = (i, tags) => F.setTags(ls[i].id, tags);
+    for (const i of [0, 1, 2, 3]) set(i, ['zz-trip', 'zz-beach']);
+    for (const i of [4, 5]) set(i, ['zz-trip']);
+    for (const i of [6, 7]) set(i, ['zz-gift']);
+    set(8, ['zz-gift', 'zz-trip']);
+    const c = F.tagCloud({ span: 'all' }); const g = t => c.tags.find(x => x.tag === t);
+    const beachSpent = -ls.slice(0, 4).reduce((s, t) => s + t.amountHome, 0);
+    check('a tag counts its lines and what they cost', g('zz-beach')?.count === 4 && g('zz-beach')?.spent === beachSpent && g('zz-trip')?.count === 7, JSON.stringify(g('zz-beach')));
+    check('tags that share most of their lines are one group', g('zz-trip')?.cluster >= 0 && g('zz-trip').cluster === g('zz-beach').cluster, JSON.stringify(c.clusters));
+    check('one shared line is not enough to join a group', g('zz-gift')?.cluster !== g('zz-trip')?.cluster, JSON.stringify(c.clusters));
+    check('a tag says what it goes with', g('zz-beach')?.with[0]?.tag === 'zz-trip' && g('zz-beach').with[0].n === 4, JSON.stringify(g('zz-beach')?.with));
+    check('no group grows past six tags, and an unknown span means this pay period', c.clusters.every(x => x.length <= 6) && F.tagCloud({ span: 'nope' }).span === 'period');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);
