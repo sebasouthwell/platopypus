@@ -181,6 +181,58 @@ check('the email job can save a link it found in an email', /Saved/.test(String(
 const offMail = await kit.call('finance', 'save_bill_link', { cwd: root, name: 'fin-mail-2' }, { bill: 'Netflix', url: 'https://netfl1x-billing.co/login' }).then(() => 'kept', e => e.status);
 check('but not one off the service\'s own site', offMail === 403);
 
+// ---- 2.44.4: more shop logos (wider list, glued bank names, sites the person or the lookup agent gives) ----
+const Lg = await import(`${L}/finance/logos.js`); F.setSettings({ logos: true });
+check('glued and apostrophe bank names find their shop', Lg.domainFor('amazoncouk') === 'amazon.co.uk' && Lg.domainFor('amznmktplace somewhere') === 'amazon.co.uk' && Lg.domainFor('boltuk ride') === 'bolt.eu' && Lg.domainFor("sainsbury's local") === 'sainsburys.co.uk' && Lg.domainFor('tenpin bowling') === 'tenpin.co.uk', JSON.stringify([Lg.domainFor('amazoncouk'), Lg.domainFor('boltuk ride'), Lg.domainFor("sainsbury's local")]));
+check('but a local shop is not mistaken for a brand', Lg.domainFor('shellfish shack') === null && Lg.domainFor('the next door cafe') === null);
+check('a website is cut to its host name', Lg.cleanSite('https://www.Copper-Fox.example.co.uk/menu?x=1') === 'copper-fox.example.co.uk');
+check('social, review, map and short-link pages are refused as a shop\'s site', ['facebook.com/copperfox', 'm.facebook.com', 'tripadvisor.co.uk', 'maps.app.goo.gl', 'linktr.ee', 'bit.ly'].every(s => Lg.cleanSite(s) === null));
+check('addresses, local names and odd forms are refused', ['10.0.0.1', '127.0.0.1', 'localhost', 'box.internal', 'printer.local', 'user@evil.co.uk', 'evil.co.uk:8080', 'x'].every(s => Lg.cleanSite(s) === null));
+check('private and loopback addresses are never fetched', ['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', ['192', '168', '1', '1'].join('.'), '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1'].every(Lg.privateIp) && !Lg.privateIp('8.8.8.8') && !Lg.privateIp('2a00:1450::1'));
+const foxKey = tx('copper').merchant;
+let ss = F.setShopSite(foxKey, 'https://www.copperfox-pub.example.co.uk/');
+check('the person can give a shop\'s website, and its lines carry the logo', ss.site === 'copperfox-pub.example.co.uk' && ss.siteBy === 'you' && tx('copper').logo === 'copperfox-pub.example.co.uk' && F.transaction(tx('copper').id).site === 'copperfox-pub.example.co.uk');
+check('a bad website is refused with a reason', (() => { try { F.setShopSite(foxKey, 'instagram.com/copperfox'); return false; } catch (e) { return e.status === 400; } })());
+check('the lookup agent cannot change what the person chose', (() => { try { F.setShopSite(foxKey, 'other.example.com', 'agent'); return false; } catch (e) { return e.status === 409; } })());
+F.setShopSite(foxKey, '');
+check('clearing it means no logo', tx('copper').logo === null && F.transaction(tx('copper').id).siteBy === 'you');
+F.setShopSite(tx('tesco').merchant, '');
+check('even for a well-known shop', tx('tesco').logo === null);
+F.setShopSite(tx('tesco').merchant, 'tesco.com');
+const lgo = A2.lockedFlags('fin-logo-1');
+check('the logo finder gets web search only, and can only save sites', lgo.includes("--tools 'WebSearch'") && !lgo.includes('WebFetch') && lgo.includes('mcp__finance__save_shop_site') && !lgo.includes('mcp__finance__search') && !lgo.includes('place_merchant'));
+const shops = (await kit.call('finance', 'shops_without_logos', { cwd: root, name: 'fin-logo-1' }, {})).text;
+check('it sees shop names only, not ones with a logo or a site already', /pastelaria/i.test(shops) && !/tesco|copper/i.test(shops) && !/amount|booked|£/i.test(shops), shops.slice(0, 300));
+const pk = tx('pastelaria').merchant;
+const saved = await kit.call('finance', 'save_shop_site', { cwd: root, name: 'fin-logo-1' }, { merchant: pk, site: 'pastelaria-belem.example.pt' }).then(r => r.text, e => e.status);
+check('it can save a site for one of those shops', /Saved/.test(String(saved)) && tx('pastelaria').logo === 'pastelaria-belem.example.pt' && F.transaction(tx('pastelaria').id).siteBy === 'agent', saved);
+const notListed = await kit.call('finance', 'save_shop_site', { cwd: root, name: 'fin-logo-1' }, { merchant: foxKey, site: 'x.example.com' }).then(() => 'kept', e => e.status);
+check('but not for a shop it was not given', notListed === 403);
+const notLogo = await kit.call('finance', 'save_shop_site', { cwd: root, name: 'fin-sort-1' }, { merchant: pk, site: 'x.example.com' }).then(() => 'ran', e => e.status);
+check('and no other Finance job can save sites', notLogo === 403);
+check('a logo is only fetched for a listed or given site', (await F.logoFile('unknown-shop.example.com')) === null);
+
+// ---- 2.44.4: Today as a quick check (left today / this week / to payday, categories against usual, tag yesterday) ----
+let tq = F.todayView();
+check('Today has what is left to payday, this week and today', tq.gauges?.payday?.left === tq.left && typeof tq.gauges.week?.budget === 'number' && tq.gauges.day.left === tq.gauges.day.budget - tq.gauges.day.spent && tq.gauges.week.left === tq.gauges.week.budget - tq.gauges.week.spent, JSON.stringify(tq.gauges));
+check('each gauge knows where a usual day or week would be by now', tq.gauges.week.mark >= 0 && tq.gauges.week.mark <= 1 && tq.gauges.payday.mark > 0 && tq.gauges.payday.mark <= 1);
+check('today\'s share is never more than what is left of the week', tq.gauges.day.budget <= Math.max(0, tq.gauges.week.left + tq.gauges.day.spent));
+F.setSettings({ weekBudget: 15000 }); tq = F.todayView();
+check('a weekly budget from Settings is used when set', tq.gauges.week.budget === 15000 && tq.gauges.week.set === true);
+F.setSettings({ weekBudget: 0 }); tq = F.todayView();
+check('and cleared again', tq.gauges.week.set === false);
+check('where it has gone today, this week and this pay period, with the usual', ['day', 'week', 'period'].every(k => Array.isArray(tq.cats[k].noBills.list) && Array.isArray(tq.cats[k].all.list)) && tq.cats.week.noBills.list.every(x => 'usual' in x));
+check('a night out only shows while it is going', tq.night === null || (tq.night.total > 0 && tq.night.hours.length === 10));
+const yd = day(1);
+const ylines = F.transactions({ from: yd, to: yd }).items.filter(x => x.kind === 'spend');
+if (ylines.length) {
+    check('yesterday\'s untagged lines ask for a tag', tq.yesterday?.date === yd && tq.yesterday.untagged > 0, JSON.stringify(tq.yesterday));
+    const tg = F.tagDay(yd, 'Quiz Night');
+    check('tagging yesterday tags its lines in one go', tg.tagged > 0 && tg.tag === 'quiz-night' && F.transactions({ tag: 'quiz-night' }).items.length === tg.tagged, JSON.stringify(tg));
+    check('and then it stops asking', F.todayView().yesterday === null);
+} else check('yesterday has lines in this test', false, 'no lines');
+check('a bad day or an empty tag is refused', (() => { try { F.tagDay('yesterday', 'x'); return false; } catch (e) { return e.status === 400; } })() && (() => { try { F.tagDay(yd, ''); return false; } catch (e) { return e.status === 400; } })());
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

@@ -58,7 +58,15 @@ export function merchantKey(raw) {
         .replace(/\d{3,}/g, ' ').replace(/[^a-z&' ]+/g, ' ').replace(/\s+/g, ' ').trim();
     return s.split(' ').slice(0, 4).join(' ') || String(raw || '').toLowerCase().slice(0, 30).trim();
 }
-export const merchantName = key => String(key || '').replace(/\s(com|co uk|net|org)$/, '').replace(/\b\w/g, c => c.toUpperCase());
+// The readable name (the key itself is unchanged): banks repeat names ("corner cafe corner cafe"), leave the
+// "on" of "ON 23 DEC", add the card reader ("sumup", "zettle", "sq") or glue a web address ("wwwexampleco").
+export function merchantName(key) {
+    let k = String(key || '').trim().replace(/\s(com|co uk|net|org)$/, '');
+    for (let i = 0; i < 2; i++) k = k.replace(/\s(on|sumup|zettle|izettle|sq|square|nayax)$/, '');
+    if (/^www[a-z]{4,}/.test(k)) k = k.slice(3).replace(/^([a-z]{4,}?)(couk|com|co)(?=\s|$)/, '$1');
+    const w = k.split(' '); if (w.length >= 2 && w.length % 2 === 0 && w.slice(0, w.length / 2).join(' ') === w.slice(w.length / 2).join(' ')) k = w.slice(0, w.length / 2).join(' ');
+    return (k || String(key || '')).replace(/\b\w/g, c => c.toUpperCase());
+}
 // Curve and similar: the real card is underneath.
 export const viaWrapper = raw => /^(crv\*|curve\*)/i.test(String(raw || '').trim());
 

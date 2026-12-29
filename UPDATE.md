@@ -1390,6 +1390,30 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.44.4**: **Today is a quick check in the moment.** Three gauges: left today, this week (Monday to Sunday: a
+  weekly budget set in Settings, or what is left to payday shared over the weeks) and until payday, each with a mark for
+  where a usual day or week would be by now; when nothing is left to share out, today and the week show spending
+  against a usual day and week instead. "Can I afford…" (quick amounts or any amount) shows the effect on today, the
+  week and payday and changes nothing. Where it has gone today, this week or this pay period, each category against the
+  usual for the same span. On a night out (after 18:00 once a night-out line shows up), tonight's total and pace by
+  hour against a usual night, "left tonight" keeping back the usual taxi home, and "another round?". The day after, a
+  "tag yesterday?" card tags that day's (or that night's) lines in one tap, with recent tags, or opens the chat about
+  it. Moves between their own accounts fold into one line. Why a pay period went over, and the ways back, open from one
+  line. New route `POST /api/finance/day/<date>/tag`; new setting `weekBudget`.
+  **More shop logos.** The built-in list is much longer (more UK shops, food and drink, going out,
+  travel, subscriptions, phone and broadband, energy and water, banks), and bank names that run words together or
+  drop an apostrophe ("amazoncouk", "amznmktplace", "sainsbury's") are matched. Any line's dialog has a "Shop's
+  website" field: give a shop's own site and every line from it shows its logo; clear it for no logo (also for a
+  well-known shop). Settings → Shop logos → "Find logos for more shops" starts a new agent (`fin-logo`) that is given
+  only shop names and has web search only; it can save only a host name for those shops, never a social media,
+  review, map or short-link page, and never over a site you chose. Every logo fetch, listed or given, now goes only
+  to public addresses: names resolving to private, loopback or link-local addresses are refused, and each redirect
+  is checked the same way. The Spending tab's filters are tidier: the account and source menus sit side by side and
+  the filter pills have room (and fade at the edge when there are more). Ledger schema 8 (a `merchant_sites` table),
+  added in place. Fixes: an unchanged (304) answer now carries the version headers too, so the page no longer offers a
+  reload to an older version it read from the browser cache; shop names drop a doubled name ("Corner Cafe Corner Cafe"), the "on" left from the bank's date, a card reader's name and a glued web address (the merchant key is
+  unchanged); Finance agents get their rules in the prompt instead of being told to read a security file they cannot
+  open; each agent in Settings says what it does instead of the to-check count.
 
 ## Release checklist
 

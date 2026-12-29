@@ -168,7 +168,9 @@ function send(res, status, body, headers = {}) {
     // Apps whose web views keep a cache (web/appcache.js) get an ETag: an unchanged answer comes back as 304, no body.
     const rq = res.req; if (status === 200 && rq && rq.method === 'GET' && typeof body !== 'string' && /^\/api\/(jobs|cases|research|lab|prompts|schedules|addons|finance)(\/|$|\?)/.test(rq.url || '')) {
         const tag = `W/"${crypto.createHash('sha1').update(data).digest('base64url').slice(0, 22)}"`;
-        if (rq.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, no-cache', ...securityHeaders() }); return res.end(); }
+        // The version headers go on a 304 too: the browser keeps the cached answer's headers otherwise, and the page would
+        // read an old version from them and offer a reload to it.
+        if (rq.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'private, no-cache', 'X-Plato-Version': RUNNING_VERSION, 'X-Porthole-Version': RUNNING_VERSION, ...securityHeaders() }); return res.end(); }
         headers = { ...headers, ETag: tag, 'Cache-Control': 'private, no-cache' };
     }
     res.writeHead(status, {
@@ -945,6 +947,7 @@ async function handle(req, res) {
             if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/links$/)) && method === 'POST') return send(res, 200, finance.addBillLink(fm[1], await body()));
             if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/links\/(l[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeBillLink(fm[1], fm[2]));
             if (rest === 'agent/links' && method === 'POST') return send(res, 200, await finance.startLinks());
+            if (rest === 'agent/logos' && method === 'POST') return send(res, 200, await finance.startLogos());
             if (rest === 'bills/page' && method === 'GET') return send(res, 200, finance.billsPage());
             if (rest === 'bills/month' && method === 'GET') return send(res, 200, finance.billsMonth(q.month));
             if ((fm = rest.match(/^bills\/(b[0-9a-f]{8})\/detail$/)) && method === 'GET') return send(res, 200, finance.billDetail(fm[1]));
@@ -984,6 +987,8 @@ async function handle(req, res) {
             if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})$/)) && method === 'GET') return send(res, 200, finance.transaction(fm[1]));
             if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/(category|tags|note)$/)) && method === 'POST') { const b = await body(); return send(res, 200, fm[2] === 'category' ? finance.setCategory(fm[1], b) : fm[2] === 'tags' ? finance.setTags(fm[1], b.tags) : finance.setNote(fm[1], b.note)); }
             if (rest === 'check' && method === 'GET') return send(res, 200, { merchants: finance.toCheck(Number(q.limit) || 50), count: finance.toCheckCount() });
+            if ((fm = rest.match(/^day\/(\d{4}-\d{2}-\d{2})\/tag$/)) && method === 'POST') { const b = await body(); return send(res, 200, finance.tagDay(fm[1], String(b.tag || ''), { night: !!b.night })); }
+            if (rest === 'merchant/site' && method === 'POST') { const b = await body(); return send(res, 200, finance.setShopSite(String(b.merchant || ''), String(b.site ?? ''))); }
             if (rest === 'merchant' && method === 'POST') { const b = await body(); return send(res, 200, finance.learnMerchant(String(b.merchant || ''), String(b.category || ''))); }
             if (rest === 'rules' && method === 'GET') return send(res, 200, { rules: finance.rules() });
             if (rest === 'rules' && method === 'POST') return send(res, 201, finance.addRule(await body()));

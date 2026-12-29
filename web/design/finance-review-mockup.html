@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance review (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All names and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1300px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure.wide { width: 1000px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 1140px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden; background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); }
+  .desk { position: relative; width: 1000px; height: 700px; border-radius: 16px; border: 1px solid var(--rail); overflow: hidden; background: var(--sea); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 18px 16px 40px; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .hdr .back { color: var(--brass); font-size: 16px; } .hdr b { font-size: 17px; }
+  .chat { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--brass); background: var(--hull); }
+  .chat svg, .ic svg { width: 20px; height: 20px; } .chat svg { color: var(--brass); fill: none; stroke: currentColor; }
+  .seg { display: flex; gap: 4px; padding: 4px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; margin-bottom: 14px; overflow: hidden; white-space: nowrap; }
+  .seg span { padding: 8px 12px; border-radius: 10px; color: var(--mist); font-size: 14px; font-weight: 500; }
+  .seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .muted { color: var(--mist); } .small { font-size: 12.5px; } .dim { color: var(--dim); }
+  .num { font-variant-numeric: tabular-nums; }
+  .big { font-size: 34px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; }
+  .h2 { font-size: 15px; font-weight: 650; margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .h2 .muted { font-weight: 400; font-size: 12.5px; }
+  .up { color: var(--flare); } .ok { color: var(--kelp); } .brass { color: var(--brass); }
+  .row { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-top: 1px solid var(--rail); }
+  .row:first-child { border-top: 0; padding-top: 2px; }
+  .row .t { flex: 1; min-width: 0; } .row .t > div:first-child { font-weight: 550; }
+  .row .a { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: #fff; display: grid; place-items: center; font-weight: 800; font-size: 12px; color: #111; flex: none; }
+  .logo.ic { background: var(--hull-2); color: var(--mist); }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--hull-2); color: var(--mist); }
+  .tag.warn { background: rgba(244,106,92,.14); color: var(--flare); }
+  .tag.kelp { background: rgba(63,211,154,.14); color: var(--kelp); }
+  .tag.brass { background: rgba(240,184,64,.14); color: var(--brass); }
+  /* 1. Today when over */
+  .over { border-color: rgba(244,106,92,.45); background: linear-gradient(180deg, rgba(244,106,92,.10), rgba(244,106,92,.02)); }
+  .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; gap: 2px; margin: 12px 0 8px; }
+  .stack i { display: block; }
+  .legend { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; font-size: 13px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; background: var(--c); vertical-align: 0; }
+  .legend b { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .lever { display: flex; align-items: center; gap: 11px; padding: 11px 0; border-top: 1px solid var(--rail); }
+  .lever:first-of-type { border-top: 0; }
+  .lever .t { flex: 1; } .lever .t div:first-child { font-weight: 550; }
+  .lever .v { font-weight: 650; color: var(--kelp); font-variant-numeric: tabular-nums; }
+  .tick { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--rail); flex: none; display: grid; place-items: center; }
+  .tick.on { background: var(--kelp); border-color: var(--kelp); color: #062016; font-weight: 800; font-size: 13px; }
+  .meter { height: 8px; border-radius: 4px; background: var(--hull-2); overflow: hidden; margin: 10px 0 6px; }
+  .meter i { display: block; height: 100%; background: var(--kelp); border-radius: 4px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--rail); color: var(--foam); background: var(--hull-2); }
+  .pill.brass { border-color: rgba(240,184,64,.5); color: var(--brass); background: rgba(240,184,64,.08); }
+  .fold { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--mist); padding: 10px 2px 0; border-top: 1px dashed var(--rail); margin-top: 6px; }
+  /* 2. Triage */
+  .prog { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--mist); margin-bottom: 6px; }
+  .tri { padding: 18px 16px; text-align: left; }
+  .tri .shop { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+  .tri .raw { font-family: var(--mono); font-size: 11.5px; color: var(--dim); background: var(--sea-2); border-radius: 8px; padding: 8px 10px; margin: 10px 0; line-height: 1.5; }
+  .guess { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 8px; }
+  .guess div { border: 1px solid var(--rail); border-radius: 12px; padding: 11px 12px; font-size: 14px; font-weight: 550; background: var(--hull-2); }
+  .guess div small { display: block; color: var(--mist); font-weight: 400; font-size: 11.5px; margin-top: 2px; }
+  .guess .best { border-color: rgba(63,211,154,.55); background: rgba(63,211,154,.08); }
+  .tri .acts { display: flex; justify-content: space-between; margin-top: 12px; font-size: 13.5px; }
+  .tri .acts span { color: var(--mist); } .tri .acts b { color: var(--brass); font-weight: 600; }
+  .wrapper { border-color: rgba(51,140,237,.45); background: linear-gradient(180deg, rgba(51,140,237,.10), rgba(51,140,237,.02)); }
+  .mrow { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--rail); }
+  .mrow:first-child { border-top: 0; }
+  /* 3. Bills */
+  .acct { font-size: 12px; color: var(--dim); margin: 12px 2px 6px; font-weight: 600; display: flex; justify-content: space-between; }
+  .reg { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; font-size: 13.5px; }
+  .reg b { text-align: right; font-variant-numeric: tabular-nums; }
+  .reg .sum { border-top: 1px solid var(--rail); padding-top: 7px; font-weight: 650; }
+  .rename { border: 1px solid rgba(240,184,64,.5); border-radius: 12px; padding: 10px 12px; font-size: 15px; background: var(--sea-2); display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+  .rename i { width: 1.5px; height: 18px; background: var(--brass); display: inline-block; vertical-align: -3px; margin-left: 1px; }
+  .from { font-size: 12px; color: var(--dim); }
+  /* 4. Chat */
+  .msg { background: var(--hull); border: 1px solid var(--rail); border-radius: 16px 16px 16px 6px; padding: 12px 13px; font-size: 14px; line-height: 1.45; margin-bottom: 10px; }
+  .me { background: rgba(240,184,64,.10); border-color: rgba(240,184,64,.35); border-radius: 16px 16px 6px 16px; margin-left: 48px; }
+  .ask { border: 1px solid var(--rail); border-radius: 14px; padding: 10px 12px; margin: 8px 0 0; background: var(--sea-2); }
+  .ask .q { font-size: 13.5px; } .ask .q b { font-variant-numeric: tabular-nums; }
+  .ask .btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .ask .btns span { font-size: 12.5px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rail); color: var(--foam); }
+  .ask .btns span.y { border-color: rgba(63,211,154,.55); color: var(--kelp); }
+  .ask.done { opacity: .55; }
+  .rule { border: 1px dashed rgba(240,184,64,.55); border-radius: 14px; padding: 11px 12px; margin-top: 10px; font-size: 13.5px; background: rgba(240,184,64,.06); }
+  .composer { position: absolute; left: 16px; right: 16px; bottom: 22px; display: flex; gap: 8px; align-items: center; background: var(--hull); border: 1px solid var(--rail); border-radius: 18px; padding: 10px 12px; color: var(--dim); font-size: 14px; }
+  .composer span { flex: 1; }
+  /* 5. Desktop */
+  .dgrid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; padding: 0 22px; }
+  .dtop { display: flex; justify-content: space-between; align-items: center; padding: 16px 22px 10px; }
+  .dseg { display: flex; gap: 4px; padding: 4px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; margin: 0 22px 14px; }
+  .dseg span { padding: 7px 12px; border-radius: 10px; color: var(--mist); font-size: 13.5px; }
+  .dseg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+</style></head>
+<body>
+<div class="intro">
+  <h1>Finance: what could be better</h1>
+  From a walk through the live Finance app. Five changes: Today explains an overspend and offers levers that can close it;
+  a one-shop-at-a-time way to clear "to check"; bills with clean names you can rename, one account heading and one honest
+  monthly total; chat questions you answer with a tap; and two columns on a wide screen. All names and figures are invented.
+</div>
+<div class="deck">
+
+<!-- 1. Today, when over -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span></div>
+  <div class="muted small" style="margin:0 2px 8px">Tuesday 29 December · payday Thursday, in 2 days</div>
+  <div class="card over">
+    <div class="small muted">Over for this pay period</div>
+    <div class="big up num">£640</div>
+    <div class="stack"><i style="flex:212;background:#e76624"></i><i style="flex:96;background:#338ced"></i><i style="flex:140;background:#00a888"></i><i style="flex:192;background:#6b7689"></i></div>
+    <div class="legend">
+      <span style="--c:#e76624">Shopping above your usual</span><b>£212</b>
+      <span style="--c:#338ced">Subscriptions above your usual</span><b>£96</b>
+      <span style="--c:#00a888">Saved more than your £400 goal</span><b>£140</b>
+      <span style="--c:#6b7689">Everything else above usual</span><b>£192</b>
+    </div>
+    <div class="fold"><span>£580 of other money came in that isn't counted</span><span class="brass" style="white-space:nowrap">Count it ›</span></div>
+  </div>
+  <div class="h2">Ways to close it <span class="muted">your choice</span></div>
+  <div class="card">
+    <div class="lever"><span class="tick on">✓</span><div class="t"><div>Count the other money in</div><div class="muted small">Refunds and transfers from friends this period</div></div><span class="v">£580</span></div>
+    <div class="lever"><span class="tick"></span><div class="t"><div>Cancel 2 new subscriptions</div><div class="muted small">Streamly and Pixelbox, both started this month · links ready</div></div><span class="v">£31</span></div>
+    <div class="lever"><span class="tick"></span><div class="t"><div>Essentials only until payday</div><div class="muted small">You'd usually spend £58 on eating out, shopping and nights out</div></div><span class="v">£58</span></div>
+    <div class="lever"><span class="tick"></span><div class="t"><div>Save £140 less this month</div><div class="muted small">You're past your £400 goal already</div></div><span class="v">£140</span></div>
+    <div class="meter"><i style="width:91%"></i></div>
+    <div class="split" style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Closes <b style="color:var(--foam)">£580 of £640</b></span><span class="ok">£60 to go</span></div>
+  </div>
+  <div class="card">
+    <div class="small muted">A realistic day until payday</div>
+    <div style="display:flex;align-items:baseline;gap:8px"><div class="big num" style="font-size:28px">£12</div><span class="muted small">groceries and travel only</span></div>
+    <div class="muted small" style="margin-top:4px">Spent today £0 · your usual Tuesday is £82</div>
+  </div>
+  <div class="h2">Today's lines <span class="muted">Spending ›</span></div>
+  <div class="card">
+    <div class="row"><span class="logo ic"><svg width="16" height="16"><use href="/sprite.svg#i-refresh"/></svg></span><div class="t"><div>2 moves between your accounts</div><div class="muted small">Not spending · tap to see them</div></div><span class="a dim">£0</span></div>
+  </div>
+</div></div>
+<div class="cap"><b>Today, when you're over.</b> Instead of "a sensible day: £0", it shows where the overspend came from (above-usual categories, saving past the goal, money not counted). The ways to close it are sized to the gap, with a running total. A realistic essentials-only day replaces £0. Moves between your own accounts fold into one line.</div></div>
+
+<!-- 2. To check, one shop at a time -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Spending</span><b>Place your shops</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="prog"><span>12 of 47 shops</span><span>103 lines left</span></div>
+  <div class="meter" style="margin-top:0"><i style="width:17%;background:var(--brass)"></i></div>
+  <div class="card tri">
+    <div class="muted small">8 payments · £96.40 · since August</div>
+    <div class="shop">Harbour Lane Studio</div>
+    <div class="raw">HARBOUR LANE STUDIO SUMUP<br>HARBOUR LANE STUDIO HARBOUR</div>
+    <div class="muted small">Most often on Wednesday evenings, about £12 each.</div>
+    <div class="guess">
+      <div class="best">Entertainment<small>Best guess: classes and studios</small></div>
+      <div>Health and fitness<small>Also likely</small></div>
+      <div>Education<small></small></div>
+      <div>Other…<small>All categories</small></div>
+    </div>
+    <div class="pill" style="margin-top:4px">#classes · add a tag too</div>
+    <div class="acts"><span>Skip for now</span><span>Not a shop: a person</span><b>Look it up</b></div>
+  </div>
+  <div class="card wrapper">
+    <div style="display:flex;gap:10px;align-items:center"><span class="logo" style="background:#e9f1ff;color:#1b3f8a">PP</span><div><b>PayPal is many shops</b><div class="muted small">19 payments · £482</div></div></div>
+    <div class="muted small" style="margin:10px 0 6px">Your PayPal emails say who each payment went to. 18 are matched:</div>
+    <div class="mrow"><span>Pixelbox Games · 5</span><span class="tag">Entertainment</span></div>
+    <div class="mrow"><span>Northwind Outdoor · 3</span><span class="tag">Shopping</span></div>
+    <div class="mrow"><span>Rail tickets · 4</span><span class="tag">Transport</span></div>
+    <div class="mrow"><span>6 more shops · 6</span><span class="tag">mixed</span></div>
+    <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:13.5px"><span class="muted">8 not matched yet</span><b class="brass">Place the 18 ›</b></div>
+  </div>
+  <div class="muted small" style="margin:4px 4px 0">Placing a shop covers every line from it, now and later. Keys: 1 to 4 pick, S skips.</div>
+</div></div>
+<div class="cap"><b>Clear "to check" one shop at a time.</b> Each shop gets a card: the bank's text, when and how much, and its best guesses as big tap targets. That beats a long list of dropdowns. PayPal and similar go-betweens get their own card, which splits them by the shop named in your PayPal emails (the email job already saves those).</div></div>
+
+<!-- 3. Bills -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span>Today</span><span>Spending</span><span class="on">Bills</span><span>Plans</span><span>Patterns</span></div>
+  <div class="card">
+    <div class="small muted">Regular payments, a month</div>
+    <div class="big num">£598</div>
+    <div class="reg" style="margin-top:10px">
+      <span>Rent and household bills · 4</span><b>£402</b>
+      <span>Subscriptions · 9</span><b>£131</b>
+      <span>Pay later instalments · 2</span><b>£65</b>
+      <span class="sum">Each month</span><b class="sum">£598</b>
+    </div>
+    <div class="muted small" style="margin-top:8px">One figure, the same on Bills, Patterns and the forecast.</div>
+  </div>
+  <div class="acct"><span>FROM CURRENT ACCOUNT ····4417</span><span>£137 this month</span></div>
+  <div class="card">
+    <div class="row"><span class="logo" style="background:#111;color:#e50914">S</span><div class="t"><div>Streamly ad-free</div><div class="muted small">Thu 7 Jan · monthly</div></div><div class="a">£3.49</div></div>
+    <div class="row"><span class="logo" style="background:#f5e9da;color:#8a4b14">N</span><div class="t"><div>Notewell · personal <span class="tag brass">renamed</span></div><div class="muted small">Tue 12 Jan · monthly</div></div><div class="a">£24.00<div class="small up" style="font-weight:500">was £20</div></div></div>
+    <div class="row"><span class="logo" style="background:#f5e9da;color:#8a4b14">N</span><div class="t"><div>Notewell · work <span class="tag brass">renamed</span></div><div class="muted small">Fri 15 Jan · monthly · from Credit card</div></div><div class="a">£9.00</div></div>
+    <div class="row"><span class="logo ic"><svg width="16" height="16"><use href="/sprite.svg#i-file-text"/></svg></span><div class="t"><div>Westbridge University</div><div class="muted small">Mon 4 Jan · monthly · <span class="from">was "WESTBRIDGE UNI PAYMT"</span></div></div><div class="a">£21.00</div></div>
+  </div>
+  <div class="h2">Notewell · personal</div>
+  <div class="card">
+    <div class="muted small">Name it so you can tell them apart</div>
+    <div class="rename"><span>Notewell · personal<i></i></span><span class="brass small">Save</span></div>
+    <div class="muted small">The bank calls it "NOTEWELL SUB ON". Lines keep their own text; only this name changes.</div>
+  </div>
+</div></div>
+<div class="cap"><b>Bills you can read.</b> Clean names, with the bank's text one tap away. Rename any bill, so two accounts with the same service can be told apart. The account is shown once as a heading, not on every row. One "regular payments" total replaces the three different figures on Bills, Patterns (subscriptions) and the list of repeat payments.</div></div>
+
+<!-- 4. Chat with answer cards -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">✕</span><b>Ask Finance</b><span></span></div>
+  <div class="msg me">tag all my climbing stuff as #climbing</div>
+  <div class="msg">Tagged 23 lines #climbing: Peakwall (18), Northwind Outdoor chalk and shoes (3), and 2 SumUp payments at the Peakwall café.
+    <div class="rule"><b>Keep doing it?</b><div class="muted small" style="margin:3px 0 8px">New lines from Peakwall get #climbing on their own.</div><span class="pill brass">Make it a rule</span> <span class="pill">Not now</span></div>
+    <div style="margin-top:10px">Not sure about these. Tap to answer:</div>
+    <div class="ask"><div class="q">SumUp payment, <b>£12.00</b> on 28 Jun, 19:40</div><div class="btns"><span class="y">Climbing</span><span>Not climbing</span><span>Show the line</span></div></div>
+    <div class="ask"><div class="q">Northwind Outdoor, <b>£64.00</b> on 3 Oct</div><div class="btns"><span class="y">Climbing</span><span>Not climbing</span><span>Show the line</span></div></div>
+    <div class="ask done"><div class="q">Peakwall café, <b>£4.20</b> on 13 Dec <span class="tag kelp">tagged</span></div></div>
+  </div>
+  <div class="muted small" style="margin:2px 4px">Answers save straight away; you can carry on typing.</div>
+  <div class="composer"><span>Ask, tell it about a day, or a plan…</span><svg width="20" height="20" style="color:var(--brass)"><use href="/sprite.svg#i-mic"/></svg><svg width="20" height="20" style="color:var(--brass)"><use href="/sprite.svg#i-send"/></svg></div>
+</div></div>
+<div class="cap"><b>Answer with a tap.</b> When Finance asks about lines, each question becomes a small card with its answers, instead of a paragraph you reply to by typing. After tagging, it offers to make a rule, so new lines get the tag on their own.</div></div>
+
+<!-- 5. Desktop -->
+<div class="figure wide"><div class="desk">
+  <div class="dtop"><span class="brass">‹ Apps</span><b style="font-size:18px">Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="dseg"><span class="on">Today</span><span>Overview</span><span>Spending <span class="tag brass">130</span></span><span>Bills</span><span>Plans</span><span>Patterns</span><span>Investments</span><span>Limits</span><span>Accounts</span><span>Settings</span></div>
+  <div class="dgrid">
+    <div>
+      <div class="card over" style="display:flex;gap:18px;align-items:center">
+        <div><div class="small muted">Over this pay period</div><div class="big up num">£640</div><div class="muted small">payday Thursday, in 2 days</div></div>
+        <div style="flex:1"><div class="stack"><i style="flex:212;background:#e76624"></i><i style="flex:96;background:#338ced"></i><i style="flex:140;background:#00a888"></i><i style="flex:192;background:#6b7689"></i></div><div class="muted small">Shopping £212 · Subscriptions £96 · Saved £140 extra · Other £192</div></div>
+      </div>
+      <div class="card">
+        <div class="lever"><span class="tick on">✓</span><div class="t"><div>Count the other money in</div></div><span class="v">£580</span></div>
+        <div class="lever"><span class="tick"></span><div class="t"><div>Cancel 2 new subscriptions</div></div><span class="v">£31</span></div>
+        <div class="lever"><span class="tick"></span><div class="t"><div>Essentials only until payday</div></div><span class="v">£58</span></div>
+        <div class="meter"><i style="width:91%"></i></div>
+      </div>
+    </div>
+    <div>
+      <div class="card"><div class="small muted">This week</div><div style="height:150px;display:grid;place-items:center" class="dim">weekly donut, as now</div></div>
+      <div class="card"><div class="small muted" style="margin-bottom:6px">Coming up</div>
+        <div class="row"><span class="logo ic">£</span><div class="t"><div>Pay day</div><div class="muted small">Thu 31 Dec</div></div><span class="a ok">+£2,400</span></div>
+        <div class="row"><span class="logo" style="background:#111;color:#e50914">S</span><div class="t"><div>Streamly ad-free</div><div class="muted small">Thu 7 Jan</div></div><span class="a">£3.49</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="cap"><b>Wide screens.</b> On a laptop Finance is a 470px column in a 1,600px window. Above about 1,000px, two columns: the main story on the left, the week and what's coming up on the right. The phone layout is unchanged.</div></div>
+
+</div>
+</body></html>

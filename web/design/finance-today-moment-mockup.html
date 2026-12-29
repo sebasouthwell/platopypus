@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance Today, in the moment (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All names and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 60px; }
+  .intro { max-width: 1260px; margin: 0 auto 26px; color: var(--mist); font-size: 14.5px; line-height: 1.5; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 6px; }
+  .deck { display: flex; gap: 34px; justify-content: center; flex-wrap: wrap; }
+  .figure { width: 390px; }
+  .figure > .cap { margin: 14px 4px 0; color: var(--mist); font-size: 13.5px; line-height: 1.45; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .phone { position: relative; width: 390px; height: 1060px; border-radius: 38px; border: 1px solid var(--rail); overflow: hidden; background: radial-gradient(120% 55% at 50% -12%, rgba(42,86,150,.45), rgba(10,17,32,0) 60%), var(--sea); }
+  .phone.night { background: radial-gradient(120% 55% at 50% -12%, rgba(110,60,170,.40), rgba(10,17,32,0) 60%), var(--sea); }
+  .scroll { position: absolute; inset: 0; overflow: hidden; padding: 18px 16px 40px; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .hdr .back { color: var(--brass); font-size: 16px; } .hdr b { font-size: 17px; }
+  .chat { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--hull); }
+  .chat svg { width: 20px; height: 20px; color: var(--brass); fill: none; stroke: currentColor; }
+  .seg { display: flex; gap: 4px; padding: 4px; background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; margin-bottom: 12px; overflow: hidden; white-space: nowrap; }
+  .seg span { padding: 8px 12px; border-radius: 10px; color: var(--mist); font-size: 14px; font-weight: 500; }
+  .seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .muted { color: var(--mist); } .small { font-size: 12.5px; } .dim { color: var(--dim); }
+  .num { font-variant-numeric: tabular-nums; }
+  .ok { color: var(--kelp); } .up { color: var(--flare); } .brass { color: var(--brass); } .amber { color: #f0a640; }
+  .h2 { font-size: 15px; font-weight: 650; margin: 14px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .h2 .muted { font-weight: 400; font-size: 12.5px; }
+  .when { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 10px; }
+  .when b { font-size: 15px; } .when span { font-size: 12.5px; color: var(--mist); }
+  /* the three "left" gauges */
+  .left3 { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .g { background: var(--hull); border: 1px solid var(--rail); border-radius: 16px; padding: 12px 11px 11px; }
+  .g .l { font-size: 12px; color: var(--mist); }
+  .g .v { font-size: 24px; font-weight: 680; letter-spacing: -.02em; margin: 2px 0 1px; font-variant-numeric: tabular-nums; }
+  .g.main .v { font-size: 30px; }
+  .g .of { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 7px; border-radius: 4px; background: var(--hull-2); margin-top: 8px; overflow: visible; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  .bar u { position: absolute; top: -3px; width: 2px; height: 13px; background: var(--foam); opacity: .8; border-radius: 1px; }
+  .g.tight { border-color: rgba(240,166,64,.45); }
+  .g.over { border-color: rgba(244,106,92,.5); }
+  /* can I afford */
+  .afford { display: flex; gap: 8px; align-items: center; background: var(--hull); border: 1px solid rgba(240,184,64,.45); border-radius: 16px; padding: 6px 6px 6px 14px; margin-bottom: 12px; }
+  .afford .q { flex: 1; font-size: 14.5px; color: var(--mist); }
+  .afford .amt { display: flex; gap: 5px; }
+  .afford .amt span { font-size: 13.5px; font-weight: 600; padding: 8px 11px; border-radius: 11px; background: var(--hull-2); color: var(--foam); }
+  .afford .amt span.on { background: var(--brass); color: var(--brass-ink); }
+  .result { border-color: rgba(63,211,154,.45); }
+  .after { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; font-size: 13.5px; align-items: baseline; margin-top: 8px; }
+  .after b { text-align: right; font-variant-numeric: tabular-nums; }
+  .after s { color: var(--dim); text-decoration: none; text-align: right; font-variant-numeric: tabular-nums; }
+  /* categories */
+  .cat { display: grid; grid-template-columns: 22px 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rail); }
+  .cat:first-child { border-top: 0; padding-top: 0; }
+  .cat .dot { width: 10px; height: 10px; border-radius: 3px; justify-self: center; }
+  .cat .n { font-size: 14px; font-weight: 550; }
+  .cat .a { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .cat .sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--mist); }
+  .cat .sub .bar { flex: 1; margin: 0; height: 5px; }
+  .cat .sub .bar u { height: 11px; top: -3px; }
+  /* recent lines */
+  .ln { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-top: 1px solid var(--rail); }
+  .ln:first-child { border-top: 0; padding-top: 2px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: #fff; display: grid; place-items: center; font-weight: 800; font-size: 12px; color: #111; flex: none; }
+  .logo.ic { background: var(--hull-2); color: var(--mist); font-weight: 600; }
+  .ln .t { flex: 1; min-width: 0; } .ln .t div:first-child { font-weight: 550; font-size: 14.5px; }
+  .ln .a { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--hull-2); color: var(--mist); }
+  .tag.pend { background: rgba(240,184,64,.14); color: var(--brass); }
+  .tag.night { background: rgba(150,110,230,.18); color: #c8b2ff; }
+  /* night out */
+  .tonight { border-color: rgba(150,110,230,.45); background: linear-gradient(180deg, rgba(150,110,230,.12), rgba(150,110,230,.02)); }
+  .tn { display: flex; justify-content: space-between; align-items: flex-end; }
+  .tn .v { font-size: 34px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .pace { display: flex; gap: 3px; align-items: stretch; height: 62px; margin-top: 10px; }
+  .pace div { height: 100%; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; align-items: center; font-size: 10px; color: var(--dim); }
+  .pace i { display: block; width: 100%; border-radius: 3px 3px 1px 1px; background: rgba(150,110,230,.75); }
+  .pace .usual i { background: transparent; border: 1px dashed rgba(200,178,255,.45); }
+  .note { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; line-height: 1.4; padding: 10px 12px; border-radius: 13px; background: var(--hull); border: 1px solid var(--rail); margin-bottom: 12px; }
+  .note b { font-weight: 600; }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+  .quick span { font-size: 12.5px; padding: 7px 11px; border-radius: 999px; border: 1px solid var(--rail); color: var(--foam); background: var(--hull); }
+  .quick span.b { border-color: rgba(240,184,64,.5); color: var(--brass); }
+</style></head>
+<body>
+<div class="intro">
+  <h1>Today: a quick check, in the moment</h1>
+  Today is for a glance while you're out: what's left today, this week and until payday; where it went today and this
+  week by category; the last few payments; and "can I afford this?" before you buy. The analysis of why a pay period went
+  over stays on Overview. Three states: an ordinary afternoon, a night out, and checking a purchase. All names and figures are invented.
+</div>
+<div class="deck">
+
+<!-- 1. An ordinary afternoon -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span></div>
+  <div class="when"><b>Thursday 14:20</b><span>payday in 9 days</span></div>
+
+  <div class="left3">
+    <div class="g main"><div class="l">Left today</div><div class="v ok">£23</div><div class="of">of £35 · spent £12</div><div class="bar"><i style="width:34%;background:var(--kelp)"></i><u style="left:55%"></u></div></div>
+    <div class="g"><div class="l">This week</div><div class="v">£96</div><div class="of">of £210</div><div class="bar"><i style="width:54%;background:#338ced"></i><u style="left:57%"></u></div></div>
+    <div class="g"><div class="l">To payday</div><div class="v">£318</div><div class="of">9 days</div><div class="bar"><i style="width:70%;background:#338ced"></i><u style="left:72%"></u></div></div>
+  </div>
+  <div class="muted small" style="margin:-4px 4px 12px">The white mark is where you'd usually be by now. You're on pace.</div>
+
+  <div class="afford"><span class="q">Can I afford…</span><span class="amt"><span>£10</span><span>£25</span><span>£50</span><span>£…</span></span></div>
+
+  <div class="h2">Where it's gone <span class="muted">today · <b style="color:var(--foam)">this week</b></span></div>
+  <div class="card">
+    <div class="cat"><span class="dot" style="background:#338ced"></span><span class="n">Eating out</span><span class="a">£42</span><div class="sub"><div class="bar"><i style="width:70%;background:#338ced"></i><u style="left:60%"></u></div><span>£18 left of £60</span></div></div>
+    <div class="cat"><span class="dot" style="background:#e76624"></span><span class="n">Groceries</span><span class="a">£31</span><div class="sub"><div class="bar"><i style="width:52%;background:#e76624"></i><u style="left:57%"></u></div><span>£29 left of £60</span></div></div>
+    <div class="cat"><span class="dot" style="background:#00a888"></span><span class="n">Transport</span><span class="a">£23</span><div class="sub"><div class="bar"><i style="width:58%;background:#00a888"></i><u style="left:57%"></u></div><span>usual pace</span></div></div>
+    <div class="cat"><span class="dot" style="background:#d28e05"></span><span class="n">Nights out</span><span class="a">£18</span><div class="sub"><div class="bar"><i style="width:30%;background:#d28e05"></i><u style="left:57%"></u></div><span>£42 left of £60</span></div></div>
+    <div class="cat"><span class="dot" style="background:#6b7689"></span><span class="n">Everything else</span><span class="a">£0</span><div class="sub"><span>bills left out</span></div></div>
+  </div>
+
+  <div class="h2">Latest <span class="muted">all of it ›</span></div>
+  <div class="card">
+    <div class="ln"><span class="logo" style="background:#1d3b2a;color:#9fe3b9">HC</span><div class="t"><div>Harbour Coffee</div><div class="muted small">14:02 · Eating out</div></div><span class="a">£4.80</span></div>
+    <div class="ln"><span class="logo" style="background:#e9f1ff;color:#1b3f8a">FM</span><div class="t"><div>Freshmart</div><div class="muted small">12:31 · Groceries <span class="tag pend">pending</span></div></div><span class="a">£7.20</span></div>
+    <div class="ln"><span class="logo ic">⇄</span><div class="t"><div class="muted" style="font-weight:500">2 moves between your accounts</div></div><span class="a dim">£0</span></div>
+  </div>
+</div></div>
+<div class="cap"><b>An ordinary afternoon.</b> The top row answers "how am I doing?": left today, this week and until payday, each with a marker for where you'd usually be by now. Categories switch between today and this week, with what's left in each limit. The last few payments come next, pending ones marked. Moves between your own accounts collapse.</div></div>
+
+<!-- 2. A night out -->
+<div class="figure"><div class="phone night"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span></div>
+  <div class="when"><b>Saturday 23:40</b><span>out since 20:15</span></div>
+
+  <div class="card tonight">
+    <div class="tn"><div><div class="small" style="color:#c8b2ff">Tonight</div><div class="v">£46.30</div></div><div style="text-align:right"><div class="small muted">a usual night</div><div style="font-weight:650">£35</div></div></div>
+    <div class="pace">
+      <div><i style="height:14px"></i>8pm</div><div><i style="height:25px"></i>9</div><div><i style="height:18px"></i>10</div><div><i style="height:39px"></i>11</div><div class="usual"><i style="height:16px"></i>12</div><div class="usual"><i style="height:12px"></i>1am</div><div class="usual"><i style="height:21px"></i>taxi</div>
+    </div>
+    <div class="small muted" style="margin-top:8px">4 places · a taxi home is usually about <b style="color:var(--foam)">£14</b></div>
+  </div>
+
+  <div class="left3">
+    <div class="g main tight"><div class="l">Left tonight</div><div class="v amber">£8</div><div class="of">keeps £14 for the taxi</div><div class="bar"><i style="width:85%;background:#f0a640"></i><u style="left:70%"></u></div></div>
+    <div class="g"><div class="l">This week</div><div class="v">£52</div><div class="of">of £210</div><div class="bar"><i style="width:75%;background:#338ced"></i><u style="left:86%"></u></div></div>
+    <div class="g"><div class="l">To payday</div><div class="v">£274</div><div class="of">6 days</div><div class="bar"><i style="width:76%;background:#338ced"></i><u style="left:80%"></u></div></div>
+  </div>
+
+  <div class="afford"><span class="q">Another round?</span><span class="amt"><span>£6</span><span class="on">£12</span><span>£20</span><span>£…</span></span></div>
+  <div class="card result" style="border-color:rgba(240,166,64,.5)">
+    <div style="font-weight:600">£12 goes £4 past tonight's budget</div>
+    <div class="after"><span class="muted">Tonight</span><s>£8 left</s><b class="up">£4 over</b><span class="muted">This week</span><s>£52</s><b>£40</b><span class="muted">To payday</span><s>£274</s><b>£262</b></div>
+    <div class="small muted" style="margin-top:8px">Fine for the week. A £6 round keeps tonight on budget.</div>
+  </div>
+
+  <div class="h2">Tonight's payments <span class="muted">live</span></div>
+  <div class="card">
+    <div class="ln"><span class="logo" style="background:#2b1640;color:#d9c2ff">TF</span><div class="t"><div>The Fox &amp; Lantern</div><div class="muted small">23:31 · 2nd here <span class="tag pend">pending</span></div></div><span class="a">£11.40</span></div>
+    <div class="ln"><span class="logo" style="background:#2b1640;color:#d9c2ff">TF</span><div class="t"><div>The Fox &amp; Lantern</div><div class="muted small">22:58</div></div><span class="a">£9.80</span></div>
+    <div class="ln"><span class="logo" style="background:#3a1d14;color:#ffb38f">BB</span><div class="t"><div>Bao Bar</div><div class="muted small">21:40 · Eating out</div></div><span class="a">£14.60</span></div>
+    <div class="ln"><span class="logo ic">+1</span><div class="t"><div class="muted" style="font-weight:500">Cellar Nine · 20:15</div></div><span class="a">£10.50</span></div>
+  </div>
+  <div class="quick"><span class="b">Tag tonight</span><span>Who I'm with</span><span>Stop night mode</span></div>
+</div></div>
+<div class="cap"><b>A night out.</b> After about 8pm, once a bar or club shows up, Today switches to night mode. Tonight's running total and pace (dashed bars are a usual night), what's left tonight after keeping money back for the usual taxi home, and "another round?" with one tap that shows the effect on tonight, the week and until payday. Payments appear live (Starling).</div></div>
+
+<!-- 3. Checking a purchase -->
+<div class="figure"><div class="phone"><div class="scroll">
+  <div class="hdr"><span class="back">‹ Apps</span><b>Finance</b><span class="chat"><svg><use href="/sprite.svg#i-chat"/></svg></span></div>
+  <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span></div>
+  <div class="when"><b>Friday 17:05</b><span>payday in 2 days</span></div>
+
+  <div class="left3">
+    <div class="g main over"><div class="l">Left today</div><div class="v up">£0</div><div class="of">£6 over · spent £21</div><div class="bar"><i style="width:100%;background:var(--flare)"></i><u style="left:60%"></u></div></div>
+    <div class="g tight"><div class="l">This week</div><div class="v amber">£14</div><div class="of">of £210</div><div class="bar"><i style="width:93%;background:#f0a640"></i><u style="left:72%"></u></div></div>
+    <div class="g over"><div class="l">To payday</div><div class="v up">−£64</div><div class="of">2 days</div><div class="bar"><i style="width:100%;background:var(--flare)"></i><u style="left:93%"></u></div></div>
+  </div>
+  <div class="note"><span class="up">●</span><span>Over by <b>£64</b> until payday on Sunday. <span class="brass">Why, and ways back ›</span> (on Overview)</span></div>
+
+  <div class="afford"><span class="q">Can I afford…</span><span class="amt"><span>£10</span><span>£25</span><span class="on">£48</span><span>£…</span></span></div>
+  <div class="card result" style="border-color:rgba(244,106,92,.5)">
+    <div style="font-weight:600">Trainers, £48: wait until Sunday?</div>
+    <div class="after"><span class="muted">This week</span><s>£14</s><b class="up">£34 over</b><span class="muted">To payday</span><s>−£64</s><b class="up">−£112</b><span class="muted">After payday</span><s>£2,410</s><b>£2,362</b></div>
+    <div class="small muted" style="margin-top:8px">After payday on Sunday it fits easily: next week's budget would be £162 instead of £210.</div>
+    <div class="quick" style="margin:10px 0 0"><span class="b">Remind me Sunday</span><span>Buy it anyway</span><span>Ask about it</span></div>
+  </div>
+
+  <div class="h2">Where it's gone <span class="muted"><b style="color:var(--foam)">today</b> · this week</span></div>
+  <div class="card">
+    <div class="cat"><span class="dot" style="background:#338ced"></span><span class="n">Eating out</span><span class="a">£13</span><div class="sub"><div class="bar"><i style="width:100%;background:var(--flare)"></i><u style="left:60%"></u></div><span class="up">£3 over today's usual</span></div></div>
+    <div class="cat"><span class="dot" style="background:#00a888"></span><span class="n">Transport</span><span class="a">£8</span><div class="sub"><div class="bar"><i style="width:50%;background:#00a888"></i><u style="left:60%"></u></div><span>usual</span></div></div>
+  </div>
+
+  <div class="h2">Latest <span class="muted">all of it ›</span></div>
+  <div class="card">
+    <div class="ln"><span class="logo" style="background:#1d3b2a;color:#9fe3b9">HC</span><div class="t"><div>Harbour Coffee</div><div class="muted small">16:48 · Eating out</div></div><span class="a">£3.90</span></div>
+    <div class="ln"><span class="logo" style="background:#0f2f57;color:#9cc7ff">MT</span><div class="t"><div>Metro Travel</div><div class="muted small">08:12 · Transport</div></div><span class="a">£8.10</span></div>
+  </div>
+</div></div>
+<div class="cap"><b>Checking a purchase, when tight.</b> The gauges turn amber, then red, and say by how much. Being over gets one line linking to Overview, where the "why" and the ways back now live, so Today stays a glance. "Can I afford £48?" shows the effect on the week and until payday, and when it fits after payday, says so and offers a reminder.</div></div>
+
+</div>
+<div class="intro" style="margin-top:30px">
+  <b style="color:var(--foam)">Where the figures come from.</b> <i>To payday</i> is today's "left to spend" (after bills and saving).
+  <i>This week</i> is a weekly budget: what's left to payday spread over the weeks, or one you set, at most your usual week.
+  <i>Today</i> is the week's remainder over its days, nudged for the day (your usual Saturday costs more than a Tuesday). When the
+  period is already over, the gauges show by how much rather than a £0 that means nothing. "Can I afford" changes nothing; it only shows the effect.
+</div>
+</body></html>

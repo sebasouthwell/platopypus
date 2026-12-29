@@ -38,6 +38,9 @@ export const JOB_TOOLS = {
     // Finding where to manage or cancel bills: their names and sites only, web search only, and it can only save links
     // (kept only on the service's own site when that is known).
     'fin-link': ['bills_without_links', 'save_bill_link', 'job_progress', 'job_done'],
+    // Finding shops' own websites for their logos: shop names only, web search only, and it can only save a host name
+    // (checked: no social, review or map pages; the box then fetches only from public addresses).
+    'fin-logo': ['shops_without_logos', 'save_shop_site', 'job_progress', 'job_done'],
     'fin-chat': ['summary', 'search', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'day_lines', 'label_line', 'to_check', 'place_merchant', 'job_progress', 'job_done'],
 };
 export const jobOfShell = name => Object.keys(JOB_TOOLS).find(p => String(name || '').startsWith(p + '-')) || null;
@@ -50,7 +53,7 @@ export const MAIL_WRITE_TOOLS = ['send_message', 'create_draft', 'update_draft',
 // Gmail read tools are allowed; its write tools are refused outright.
 export function lockedFlags(name) {
     const job = jobOfShell(name); if (!job) return null;
-    const mail = job === 'fin-mail', web = job === 'fin-price' ? ['WebSearch', 'WebFetch'] : job === 'fin-look' || job === 'fin-link' ? ['WebSearch'] : [];
+    const mail = job === 'fin-mail', web = job === 'fin-price' ? ['WebSearch', 'WebFetch'] : job === 'fin-look' || job === 'fin-link' || job === 'fin-logo' ? ['WebSearch'] : [];
     const allow = [...JOB_TOOLS[job].map(t => `mcp__finance__${t}`), ...(mail ? MAIL_READ_TOOLS : []), ...web];
     return `--permission-mode default --tools '${web.join(',')}' --mcp-config '{"mcpServers":{"finance":{"command":"plato-mcp","args":["finance"]}}}'${mail ? '' : ' --strict-mcp-config'} --allowedTools '${allow.join(',')}'${mail ? ` --disallowedTools '${MAIL_WRITE_TOOLS.join(',')}'` : ''}`;
 }
@@ -62,6 +65,7 @@ export const JOBS = {
     describe: { title: 'Write up lines from your notes', resumable: true },
     lookup: { title: 'Look up shops Finance does not know', resumable: false },
     links: { title: 'Find where to manage your bills', resumable: false },
+    logos: { title: 'Find shops\' websites for their logos', resumable: false },
 };
 export const job = kind => readJson(A('agent', `${kind}.json`), { kind, status: 'idle' });
 const saveJob = j => writeJson(A('agent', `${j.kind}.json`), j);
@@ -71,7 +75,7 @@ export async function start(kind, prompt, { by = 'phone', fresh = false } = {}) 
     if (!runner) throw httpError(503, 'Agents are not available on this box (the agent user is not set up).');
     const j = job(kind);
     if (j.status === 'running' && j.shell && alive(j.shell)) throw httpError(409, 'That is already running.');
-    const shell = await runner(prompt, { categorise: 'fin-sort', email: 'fin-mail', prices: 'fin-price', describe: 'fin-desc', lookup: 'fin-look', links: 'fin-link' }[kind] || 'fin-chat');
+    const shell = await runner(prompt, { categorise: 'fin-sort', email: 'fin-mail', prices: 'fin-price', describe: 'fin-desc', lookup: 'fin-look', links: 'fin-link', logos: 'fin-logo' }[kind] || 'fin-chat');
     const next = { kind, status: 'running', shell, started: Date.now(), by, cursor: fresh ? null : j.cursor ?? null, attempts: j.status === 'paused' ? (j.attempts || 0) + 1 : 0, summary: null, note: null };
     saveJob(next); return next;
 }

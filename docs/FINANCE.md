@@ -39,6 +39,9 @@ bypassed permissions; the server checks each tool call against the job:
 | Chat | `fin-chat` | summary, search, patterns, plans, bills, limits, investments, what_if, tag, chat_reply |
 | Price checker | `fin-price` | price_list (names and identifiers only), save_price; web search and fetch |
 | Write-ups from your words | `fin-desc` | notes_to_tidy, describe_line (only lines you wrote on), categories |
+| Shop lookup | `fin-look` | unknown_merchants (names only), categories, place_merchant (only those shops); web search only |
+| Where to manage bills | `fin-link` | bills_without_links (names and sites only), save_bill_link; web search only |
+| Shop logos | `fin-logo` | shops_without_logos (names only), save_shop_site (only those shops, host name only); web search only |
 
 ## Keys
 Bank and broker keys live in the Vault as **App only: Finance** (never in a shell, never shown again; you replace
