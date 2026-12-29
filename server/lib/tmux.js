@@ -15,9 +15,13 @@ export const tmuxBase = ['-L', config.tmuxSocket, '-f', conf];
 // Finish the rename: from now on talk to the `plato` socket (the old server has been ended by the caller).
 export function switchSocket(name = 'plato') { tmuxBase[1] = name; config.tmuxSocket = name; config.renamePending = false; }
 // Every variable goes in under both spellings for all of 2.x: PLATO_* is the name, PORTHOLE_* still works.
+// Not the first prompt: only the shell's own command reads it (as $PORTHOLE_FIRST_PROMPT), and a second copy of a
+// long prompt pushes the tmux command past its size limit ("command too long").
+const ONE_NAME = new Set(['PORTHOLE_FIRST_PROMPT', 'PLATO_FIRST_PROMPT']);
 export function bothNames(env = {}) {
     const out = { ...env };
     for (const [k, v] of Object.entries(env)) {
+        if (ONE_NAME.has(k)) continue;
         if (k.startsWith('PORTHOLE_') && out['PLATO_' + k.slice(9)] === undefined) out['PLATO_' + k.slice(9)] = v;
         else if (k.startsWith('PLATO_') && out['PORTHOLE_' + k.slice(6)] === undefined) out['PORTHOLE_' + k.slice(6)] = v;
     }

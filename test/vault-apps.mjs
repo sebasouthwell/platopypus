@@ -71,7 +71,7 @@ check('Job Hunt (not added) waits for nothing', !u.waiting.some(w => w.owner ===
 const A = await import(`${L}/finance/agent.js`);
 const mail = A.lockedFlags('fin-mail-abc'), chat = A.lockedFlags('fin-chat-abc');
 check('Finance agents get no built-in tools and no bypass', [mail, chat].every(f => f.includes("--tools ''") && f.includes('--permission-mode default') && !f.includes('dangerously')));
-check('the chat and sorting jobs load only the finance tools', chat.includes('--strict-mcp-config') && A.lockedFlags('fin-sort-x').includes('--strict-mcp-config'));
+check('sorting loads only the finance tools; the chat adds only the Gmail read tools', A.lockedFlags('fin-sort-x').includes('--strict-mcp-config') && /--allowedTools '[^']*'/.exec(chat)[0].split(',').every(t => /mcp__finance__|mcp__claude_ai_Gmail__(search_threads|get_thread|get_message|list_labels)/.test(t)) && chat.includes('--disallowedTools'));
 check('the email job may only read mail, never send', mail.includes('mcp__claude_ai_Gmail__get_message') && mail.includes('--disallowedTools') && /--disallowedTools '[^']*send_message/.test(mail) && !/--allowedTools '[^']*send_message/.test(mail));
 check('the email job cannot search or summarise the ledger', !mail.includes('mcp__finance__search') && !mail.includes('mcp__finance__summary') && mail.includes('mcp__finance__save_receipt'));
 check('any other shell name gets no Finance agent flags', A.lockedFlags('finance-x') === null && A.lockedFlags('fin-mailx') === null);

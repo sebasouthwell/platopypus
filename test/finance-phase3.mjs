@@ -62,6 +62,28 @@ live.clear(); const cj = path.join(F.ROOT, '.platopypus', 'agent', 'chat.json');
 AgentMod.watch(); cv = F.chatView();
 check('a chat agent that stops says so in the chat', !!cv.failed && !cv.pending, JSON.stringify({ failed: cv.failed }));
 
+// ---- chat: messages sent while it works wait their turn; the prompt stays small ----
+await F.chatSend('First question about groceries');
+const before = prompts.length;
+await F.chatSend('Second thing while it works');
+cv = F.chatView();
+check('a message sent while an answer is on its way waits, and no second agent starts', prompts.length === before && cv.messages.at(-1).queued === true && cv.pending, JSON.stringify(cv.messages.at(-1)));
+await F.chatSend('And a third');
+await tool('chat_reply', { text: 'Groceries are about £60 a week.' });
+await new Promise(res => setTimeout(res, 900));
+const nx = prompts.at(-1).prompt; const earlier = nx.split('Earlier in the chat:')[1] || '';
+check('when the answer lands, the waiting messages go to the next agent together', prompts.length === before + 1 && /Second thing while it works/.test(nx) && /And a third/.test(nx) && /one after another/.test(nx) && !F.chatView().messages.some(m => m.queued), String(prompts.length - before));
+check('the earlier chat in that prompt has the answer, not the waiting messages again', /Groceries are about/.test(earlier) && !/Second thing/.test(earlier));
+for (let i = 0; i < 12; i++) AgentMod.say('agent', 'x'.repeat(3000));
+const hist = AgentMod.history(12);
+check('the chat history in a prompt is capped (long answers cut, oldest dropped)', hist.length <= 5000 && hist.length > 500, String(hist.length));
+const fl = AgentMod.lockedFlags('fin-chat-abc');
+check('the chat agent may read mail with read tools only, and no web', fl.includes('mcp__claude_ai_Gmail__search_threads') && /--disallowedTools '[^']*send_message/.test(fl) && !/WebSearch|WebFetch/.test(fl) && !fl.includes('--strict-mcp-config'));
+check('other finance agents still load no other connectors', AgentMod.lockedFlags('fin-sort-abc').includes('--strict-mcp-config'));
+const Tm = await import('/opt/platopypus/server/lib/tmux.js');
+const env = Tm.bothNames({ PORTHOLE_FIRST_PROMPT: 'p', PORTHOLE_TOKEN: 't' });
+check('the first prompt goes to tmux once (a second copy made long prompts too long)', !('PLATO_FIRST_PROMPT' in env) && env.PLATO_TOKEN === 't');
+
 // ---- email results ----
 const order = put(2, '10:00', 3299, 'AMAZON.CO.UK*AB12CD');
 r = await tool('save_receipt', { merchant: 'Amazon', date: ymd(ago(3)), total: 3299, items: ['Board game', 'Gift wrap'], ref: '204-1' });

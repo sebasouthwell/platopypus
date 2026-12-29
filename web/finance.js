@@ -17,6 +17,9 @@ let softT = null;
 function softReload() { clearTimeout(softT); softT = setTimeout(() => { const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName); if (typing || !document.getElementById('dialog')?.hidden || document.getElementById('page-finance')?.hidden) return; load().catch(() => {}); }, 400); }
 export function setup(ctx) {
     // A button that starts work (check, read, connect, sync) shows it is working until the page redraws.
+    // iPhone: the keyboard scrolls the window under the fixed page and does not always scroll it back, leaving the
+    // header cut off. When focus leaves a field and no other field took it, put the window back.
+    document.addEventListener('focusout', () => setTimeout(() => { if (document.getElementById('page-finance')?.hidden) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return; if (window.scrollY) window.scrollTo(0, 0); }, 120));
     document.addEventListener('click', e => { const b = e.target.closest?.('#page-finance .btn'); if (!b || b.disabled) return; if (!Object.keys(b.dataset).some(k => /sync|connect|prices|incon|save|refresh/i.test(k))) return; b.classList.add('busy'); setTimeout(() => b.classList.remove('busy'), 20_000); }, true);
     // A logo drawn in light colours on a transparent background (white artwork) gets a dark tile instead of white.
     document.addEventListener('load', e => { const i = e.target; if (i?.tagName !== 'IMG' || !i.closest?.('#page-finance .ico, #page-finance .fin-blogo')) return;
@@ -137,7 +140,7 @@ async function renderOverview(el) {
       ${(o.shortfalls || []).map(x => `<div class="fin-card fin-alert bad">${C.icon('zap')}<span><b>${C.esc(x.accountName)} will be ${C.esc(money(x.short, cur))} short on ${C.esc(fmtDay(x.date))}</b> for ${C.esc(x.bill)}. Move money in before then.</span></div>`).join('')}
       ${(o.limitWarnings || []).filter(l => l.id).map(l => `<button class="fin-card fin-alert ${l.state === 'over' ? 'bad' : ''}" data-golim>${C.icon(l.state === 'over' ? 'zap' : 'clock')}<span><b>${C.esc(limName(l))} ${l.state === 'over' ? 'is over its limit' : l.forecast > l.amount ? 'is heading past its limit' : 'is near its limit'}</b>: ${C.esc(money(l.spent, cur, { whole: true }))} of ${C.esc(money(l.amount, cur, { whole: true }))}${l.forecast > l.amount && l.state !== 'over' ? `, forecast ${C.esc(money(l.forecast, cur, { whole: true }))}` : ''}.</span></button>`).join('')}
       ${o.tonight ? `<button class="fin-card fin-alert" data-gopat>${C.icon('zap')}<span><b>Night out: ${C.esc(money(o.tonight.total, cur))} so far</b> · ${o.tonight.places} place${o.tonight.places === 1 ? '' : 's'}${o.tonight.first ? ` since ${C.esc(o.tonight.first)}` : ''}${o.tonight.usual ? ` · a usual night is about ${C.esc(money(o.tonight.usual, cur, { whole: true }))}` : ''}</span></button>` : ''}
-      ${o.objective ? `<div class="fin-card fin-save"><div class="fin-row-h"><span>${C.icon('anchor')}<b>Saving: ${C.esc(money(o.saved, cur, { whole: true }))} of ${C.esc(money(o.objective, cur, { whole: true }))}</b></span><span class="muted small">${o.saveLeft ? `${C.esc(money(o.saveLeft, cur, { whole: true }))} to go` : 'done'}</span></div><div class="fin-track"><i style="width:${Math.min(100, Math.round((o.saved / o.objective) * 100))}%"></i></div></div>` : ''}
+      ${o.objective ? `<div class="fin-card fin-save"><div class="fin-row-h"><span>${C.icon('anchor')}<b>${o.saved < 0 ? `Saving: took out ${C.esc(money(-o.saved, cur, { whole: true }))} more than you put in` : `Saving: ${C.esc(money(o.saved, cur, { whole: true }))} of ${C.esc(money(o.objective, cur, { whole: true }))}`}</b></span><span class="muted small">${o.saveLeft ? `${C.esc(money(o.saveLeft, cur, { whole: true }))} to go` : 'done'}</span></div><div class="fin-track"><i style="width:${Math.max(0, Math.min(100, Math.round((o.saved / o.objective) * 100)))}%"></i></div></div>` : ''}
       ${o.toCheck ? `<button class="fin-card fin-check" data-check>${C.icon('info')}<span><b>${o.toCheck} to check.</b> Lines Finance could not place yet.</span>${C.icon('chevron')}</button>` : ''}
       ${o.plansAside?.length ? `<div class="fin-sub small fin-aside"><span>Set aside for plans: ${o.plansAside.map(p => `${C.esc(p.name)} <b>${C.esc(money(p.amount, cur, { whole: true }))}</b>`).join(' · ')}</span></div>` : ''}
       </div><div class="fin-ovc b">
@@ -228,7 +231,7 @@ function spendWideHTML({ r, tg, ac, srcs, SRC_T, cur, byDay, reviewHTML }) {
         <div class="fin-tbl">
           ${ticked.length ? `<div class="fin-bulk"><b>${ticked.length} ticked</b><span class="muted">${C.esc(money(ticked.reduce((s, t) => s + t.amountHome, 0), cur, { sign: true }))}</span><span class="sp"></span>
             <select data-bcat aria-label="Set a category on the ticked lines"><option value="">Set category…</option>${S.cats.map(c => `<option value="${c.id}">${C.esc(c.title)}</option>`).join('')}</select>
-            <button class="btn" data-btag>Add a tag</button><button class="text-btn small" data-bclear>Clear</button></div>` : ''}
+            <select data-btag aria-label="Add a tag to the ticked lines"><option value="">Add a tag…</option>${tg.tags.map(t => `<option value="${C.esc(t.tag)}">#${C.esc(t.tag)} (${t.count})</option>`).join('')}<option value="__new">A new tag…</option></select><button class="text-btn small" data-bclear>Clear</button></div>` : ''}
           <div class="fin-tr hd"><span><input type="checkbox" data-tickall aria-label="Tick every line on this page" ${r.items.length && ticked.length === r.items.length ? 'checked' : ''}></span><span>Time</span><span></span><span>Shop</span><span>Category</span><span class="tg">Tags · note</span><span class="a">Amount</span></div>
           ${[...byDay].map(([d, items]) => `<div class="fin-tr day"><span>${C.esc(fmtDay(d))}<button class="fin-dayask" data-dayask="${C.esc(d)}" aria-label="Talk to Finance about ${C.esc(fmtDay(d))}" title="Talk about this day">${C.icon('chat')}</button></span><span>${C.esc(money(items.filter(t => t.kind === 'spend').reduce((s, t) => s + t.amountHome, 0), cur))}</span></div>
             ${items.map(t => { const k = catOf(t.category); const kt = KIND_TAG[t.kind]; return `<div class="fin-tr ln ${t.category || kt ? '' : 'chk'} ${spSel === t.id ? 'sel' : ''} ${chatHl.has(t.id) ? 'hl' : ''}" data-tx="${C.esc(t.id)}" role="row" aria-selected="${spSel === t.id}">
@@ -264,8 +267,9 @@ function wireSpendWide(el, r) {
         const cat = e.target.value; if (!cat) return;
         try { const ids = [...spTicks]; for (const id of ids) await C.api(`/api/finance/tx/${id}/category`, { method: 'POST', body: { category: cat } }); C.toast(`${ids.length} line${ids.length === 1 ? '' : 's'} put in ${catOf(cat).title}.`); spTicks.clear(); lastWrite = Date.now(); await load(); } catch (err) { C.toast(err.message, true); }
     });
-    el.querySelector('[data-btag]')?.addEventListener('click', async () => {
-        const g = (await ask('Add a tag to the ticked lines', 'Tag', '') || '').trim().replace(/^#/, ''); if (!g) return;
+    el.querySelector('[data-btag]')?.addEventListener('change', async e => {
+        const v = e.target.value; if (!v) return;
+        const g = (v === '__new' ? (await ask('Add a new tag to the ticked lines', 'Tag', '') || '') : v).trim().replace(/^#/, ''); if (!g) { e.target.value = ''; return; }
         try { const ids = [...spTicks]; for (const id of ids) { const t = r.items.find(x => x.id === id); const tags = [...new Set([...(t?.tags || []), g])].map(x => '#' + x).join(' '); await C.api(`/api/finance/tx/${id}/tags`, { method: 'POST', body: { tags } }); } C.toast(`Tagged ${ids.length} line${ids.length === 1 ? '' : 's'} #${g}.`); spTicks.clear(); lastWrite = Date.now(); await load(); } catch (err) { C.toast(err.message, true); }
     });
     if (spSel) spSelect(el, spSel, { scroll: false });
@@ -281,6 +285,7 @@ async function spSelect(el, id, { scroll = true, focus = '' } = {}) {
     pane.innerHTML = `<div class="fin-card">${ci >= 0 ? `<div class="small dim">${ci + 1} of ${checks.length} to check on this page</div>` : ''}<h3>${C.esc(t.name)}</h3>${txFieldsHTML(t)}
       <div class="fin-pbtns"><button class="btn primary" data-psave>Save and next</button><button class="btn" data-ptalk>${C.icon('chat')}Ask about it</button></div>
       <div class="fin-keys"><span><kbd>↓</kbd> next</span><span><kbd>c</kbd> category</span><span><kbd>t</kbd> tags</span><span><kbd>x</kbd> tick</span><span><kbd>Enter</kbd> save</span></div></div>`;
+    wireTagSuggest(pane);
     const catSel = C.$('[name=cat]', pane);
     catSel.addEventListener('change', async () => { if (catSel.value !== '__new') return; const c = await newCategoryDialog(); await spSelect(el, id, { scroll: false }); const s2 = C.$('[name=cat]', el.querySelector('[data-pane]')); if (c?.id && s2) s2.value = c.id; });
     C.$('[data-ptalk]', pane).onclick = () => openChatSheet(`About ${t.name} on ${fmtDay(t.date)} (${t.date}${t.time ? ` ${t.time}` : ''}, ${money(t.amount, t.currency)}): `);
@@ -323,6 +328,7 @@ async function openTx(id, preset = null) {
     const t = await C.api(`/api/finance/tx/${id}`);
     const { panel, close } = C.openDialog(`<h2>${C.esc(t.name)}</h2>${txFieldsHTML(t)}
       <div class="buttons"><button data-talk>${C.icon('chat')}Talk about it</button><button data-close>Cancel</button><button class="primary" data-save>Save</button></div>`, { size: 'small' });
+    wireTagSuggest(panel);
     C.$('[data-talk]', panel).onclick = () => openChatSheet(`About ${t.name} on ${fmtDay(t.date)} (${t.date}${t.time ? ` ${t.time}` : ''}, ${money(t.amount, t.currency)}): `);
     const catSel = C.$('[name=cat]', panel);
     if (preset && [...catSel.options].some(o => o.value === preset)) catSel.value = preset;
@@ -330,12 +336,44 @@ async function openTx(id, preset = null) {
     C.$('[data-save]', panel).onclick = async () => { try { if (await saveTxFields(t, panel)) { close(); await load(); } } catch (e) { C.toast(e.message, true); } };
 }
 // A line's details and the fields to change it: the dialog on a phone, the pane beside the table on a wide screen.
+// The tags field: typing (or just focusing it) opens a dropdown of their tags, most used first, narrowed to what is
+// being typed; ↑/↓ and Enter or a tap add one; the last row adds a new tag. Attached before the pane's own keys, so
+// Enter picks from the list instead of saving while the list is open.
+function wireTagSuggest(root) {
+    const inp = root.querySelector('input[name=tags]'), box = root.querySelector('[data-tsug]'); if (!inp || !box) return;
+    let list = [], act = -1, opts = [];
+    fget('/api/finance/tags').then(r => { list = r.tags || []; if (document.activeElement === inp) show(); }).catch(() => {});
+    const last = () => (inp.value.match(/[^\s,]*$/) || [''])[0].replace(/^#/, '').toLowerCase();
+    const hide = () => { box.hidden = true; act = -1; inp.setAttribute('aria-expanded', 'false'); };
+    function show() {
+        const q = last(); const have = new Set(inp.value.slice(0, inp.value.length - (inp.value.match(/[^\s,]*$/) || [''])[0].length).split(/[\s,]+/).map(w => w.replace(/^#/, '').toLowerCase()).filter(Boolean));
+        const hits = list.filter(t => !have.has(t.tag) && (!q || t.tag.includes(q))).sort((a, b) => (q ? (b.tag.startsWith(q) - a.tag.startsWith(q)) : 0) || b.count - a.count).slice(0, 8);
+        const fresh = q && /^[a-z0-9-]+$/.test(q) && !list.some(t => t.tag === q) ? q : '';
+        opts = [...hits.map(t => t.tag), ...(fresh ? [fresh] : [])];
+        if (!opts.length) return hide();
+        if (act >= opts.length) act = opts.length - 1;
+        box.innerHTML = hits.map((t, i) => `<button type="button" role="option" class="${i === act ? 'on' : ''}" data-tsg="${C.esc(t.tag)}" aria-selected="${i === act}"><span>#${C.esc(t.tag)}</span><em>${t.count}</em></button>`).join('')
+          + (fresh ? `<button type="button" role="option" class="new ${act === hits.length ? 'on' : ''}" data-tsg="${C.esc(fresh)}">Add <b>#${C.esc(fresh)}</b> as a new tag</button>` : '');
+        box.hidden = false; inp.setAttribute('aria-expanded', 'true');
+        box.querySelectorAll('[data-tsg]').forEach(b => b.addEventListener('mousedown', e => { e.preventDefault(); pick(b.dataset.tsg); }));
+    }
+    const pick = g => { const part = (inp.value.match(/[^\s,]*$/) || [''])[0]; inp.value = `${inp.value.slice(0, inp.value.length - part.length)}#${g} `.replace(/^\s+/, ''); act = -1; inp.focus(); show(); };
+    inp.addEventListener('focus', show); inp.addEventListener('input', () => { act = -1; show(); });
+    inp.addEventListener('blur', () => setTimeout(hide, 150));
+    inp.addEventListener('keydown', e => {
+        if (box.hidden) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); act = (act + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length; show(); }
+        else if (e.key === 'Enter' && act >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pick(opts[act]); }
+        else if (e.key === 'Escape') { e.stopImmediatePropagation(); hide(); }
+    });
+}
 function txFieldsHTML(t) {
     return `<p class="muted small">${C.esc(fmtDay(t.date))}${t.time ? ` ${C.esc(t.time)}` : ''} · ${C.esc(money(t.amount, t.currency, { sign: true }))}<br>${C.esc(t.raw)}</p>
       ${t.receipt ? `<div class="fin-receipt">${C.icon('package')}<div><b>${C.esc(t.receipt.merchant)} order</b><div class="muted small">${t.receipt.items.length ? C.esc(t.receipt.items.join(', ')) : 'From an order email'}</div></div></div>` : ''}
       <label class="fin-field">Category<select name="cat">${S.cats.map(c => `<option value="${c.id}" ${t.category === c.id ? 'selected' : ''}>${C.esc(c.title)}</option>`).join('')}${t.category ? '' : '<option value="" selected>To check</option>'}<option value="__new">＋ New category…</option></select></label>
-      <label class="fin-check-l"><input type="checkbox" name="always" checked> Always put ${C.esc(t.name)} here</label>
-      <label class="fin-field">Tags<input name="tags" value="${C.esc(t.tags.map(g => '#' + g).join(' '))}" placeholder="#with-sam #birthday"></label>
+      ${t.amount > 0 && t.kind !== 'income' && t.kind !== 'transfer' ? `<p class="muted small fin-backhint">Money in. Pick what it came back for (a refund, a friend paying their share) and it comes off that spending; pick Saving if it came out of your savings, and it comes off what you've saved. Money in leaves both alone.${t.kind === 'spend' ? ' <b>Now: comes off ' + C.esc(catOf(t.category).title) + '.</b>' : t.kind === 'saving' ? ' <b>Now: comes off saving.</b>' : ''}</p>` : ''}
+      <label class="fin-check-l"><input type="checkbox" name="always" ${t.amount > 0 ? '' : 'checked'}> Always put ${C.esc(t.name)} here</label>
+      <div class="fin-tagwrap"><label class="fin-field">Tags<input name="tags" value="${C.esc(t.tags.map(g => '#' + g).join(' '))}" placeholder="#with-sam #birthday" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"></label><div class="fin-tsug" data-tsug role="listbox" hidden></div></div>
       ${S.settings?.logos === false ? '' : `<label class="fin-field">Shop's website <span class="muted small" style="text-transform:none;letter-spacing:0">${t.siteBy === 'agent' ? 'Found by the shop lookup; for its logo' : t.siteBy === 'list' ? 'A well-known shop; for its logo' : t.siteBy === 'you' && !t.site ? 'No logo for this shop' : 'For its logo, on every line from this shop'}</span><input name="site" value="${C.esc(t.site || '')}" placeholder="e.g. example.co.uk" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="80"></label>`}
       <label class="fin-field">What was it? <span class="muted small" style="text-transform:none;letter-spacing:0">A few words; Finance writes it up</span><input name="note" value="${C.esc(t.note || '')}" maxlength="300" placeholder="e.g. flowers for mum's birthday, 2 pints with Sam"></label>
       ${t.label ? `<p class="muted small" style="margin:-4px 2px 10px">Written up as <b>${C.esc(t.label)}</b>${t.items?.length ? `: ${C.esc(t.items.join(', '))}` : ''}</p>` : ''}
@@ -634,10 +672,13 @@ const merchantTitle = k => String(k || '').replace(/\b\w/g, c => c.toUpperCase()
 // Colour only marks the group (the first four groups; the rest stay grey, never a fifth hue); size carries the amount
 // and the picked tag's figures are spelled out. On a phone it's a card on Patterns; on wide Spending it sits above
 // the table and picking a tag filters the table.
-const TC = { by: 'spent', span: 'year', sel: '' };
+const TC = { by: 'spent', span: 'year', sel: '', mode: 'cloud', view: '', tby: 'month', hide: new Set(), pt: -1 };
 const TC_OPEN = 'plato.fin.tagcloud';
 const tcOpen = () => localStorage.getItem(TC_OPEN) === '1';
+const tcSeg = (k, opts) => `<span class="fin-tcseg" role="group">${opts.map(([v, l]) => `<button data-tcseg="${k}" data-v="${v}" class="${TC[k] === v ? 'on' : ''}" aria-pressed="${TC[k] === v}">${l}</button>`).join('')}</span>`;
+const tcGo = (tag, wide, onPick) => { if (wide && onPick) return onPick(tag); S.tag = tag; S.cat = ''; S.q = ''; S.check = false; S.page = 0; S.chatLines = ''; load('spending'); };
 async function tagCloud(host, { wide = false, onPick = null } = {}) {
+    if (TC.mode === 'time') return tagTrend(host, { wide, onPick });
     const r = await fget(`/api/finance/tags/cloud?span=${TC.span}`); if (!host.isConnected) return;
     const cur = S.ov.homeCurrency;
     if (!wide && !r.tags.length && TC.span === 'all') { host.hidden = true; return; }
@@ -649,10 +690,10 @@ async function tagCloud(host, { wide = false, onPick = null } = {}) {
     const sum = t => `${money(Math.max(0, t.spent), cur, { whole: true })} on ${t.count} line${t.count === 1 ? '' : 's'}`;
     const word = t => `<button class="fin-tct g${t.cluster >= 0 && t.cluster < 4 ? t.cluster + 1 : 5} ${picked === t.tag ? 'on' : ''}" data-tct="${C.esc(t.tag)}" style="font-size:${Math.round(lo + (hi - lo) * Math.sqrt(val(t) / max))}px" title="#${C.esc(t.tag)}: ${C.esc(sum(t))}" aria-pressed="${picked === t.tag}">#${C.esc(t.tag)}</button>`;
     const inGroup = new Set(r.clusters.flat());
-    const seg = (k, opts) => `<span class="fin-tcseg" role="group">${opts.map(([v, l]) => `<button data-tcseg="${k}" data-v="${v}" class="${TC[k] === v ? 'on' : ''}" aria-pressed="${TC[k] === v}">${l}</button>`).join('')}</span>`;
+    const seg = tcSeg;
     const sel = !wide && TC.sel && by.get(TC.sel);
-    host.innerHTML = `<div class="fin-tch"><b>${C.icon('tag')}${wide ? 'Tags' : 'Your tags'}</b>${seg('by', [['spent', 'Spent'], ['count', 'Lines']])}</div>
-      <div class="fin-tcspan">${seg('span', [['period', 'Pay period'], ['year', 'This year'], ['all', 'All time']])}</div>
+    host.innerHTML = `<div class="fin-tch"><b>${C.icon('tag')}${wide ? 'Tags' : 'Your tags'}</b>${seg('mode', [['cloud', 'Cloud'], ['time', 'Over time']])}</div>
+      <div class="fin-tcspan">${seg('span', [['period', 'Pay period'], ['year', 'This year'], ['all', 'All time']])}${seg('by', [['spent', 'Spent'], ['count', 'Lines']])}</div>
       ${r.tags.length ? `<div class="fin-tcloud">${r.clusters.map(c => `<div class="fin-tcl">${c.map(t => word(by.get(t))).join('')}</div>`).join('')}${r.tags.filter(t => !inGroup.has(t.tag)).map(word).join('')}</div>`
         : `<p class="muted small">No tagged lines ${TC.span === 'period' ? 'this pay period' : TC.span === 'year' ? 'this year' : 'yet'}.</p>`}
       ${sel ? `<div class="fin-tctip"><b>#${C.esc(sel.tag)}</b> · ${C.esc(sum(sel))} since ${C.esc(fmtDay(sel.since))}
@@ -662,7 +703,111 @@ async function tagCloud(host, { wide = false, onPick = null } = {}) {
     const again = () => tagCloud(host, { wide, onPick }).catch(e => C.toast(e.message, true));
     host.querySelectorAll('[data-tcseg]').forEach(b => b.onclick = () => { TC[b.dataset.tcseg] = b.dataset.v; again(); });
     host.querySelectorAll('[data-tct]').forEach(b => b.onclick = () => { const g = b.dataset.tct; if (wide && onPick) onPick(g === S.tag ? '' : g); else { TC.sel = TC.sel === g ? '' : g; again(); } });
-    host.querySelector('[data-tcgo]')?.addEventListener('click', () => { S.tag = TC.sel; S.cat = ''; S.q = ''; S.check = false; S.page = 0; S.chatLines = ''; load('spending'); });
+    host.querySelector('[data-tcgo]')?.addEventListener('click', () => tcGo(TC.sel, false, null));
+}
+
+// ---------- tags over time ----------
+// Each series (a tag, or a combo of tags counted once per line) as a line by month or week. "All tags" draws every
+// tag (untick to hide); saved views keep a chosen set. The first eight series get the validated categorical hues in
+// a fixed order (a series keeps its colour when others are hidden); later ones are grey. Every line is named at its
+// end, and the picked month's figures are spelled out below, so colour is never the only clue.
+const TPAL = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+async function tagTrend(host, { wide = false, onPick = null } = {}) {
+    const again = () => tagCloud(host, { wide, onPick }).catch(e => C.toast(e.message, true));
+    const [vs, r] = await Promise.all([fget('/api/finance/tags/views'), fget(`/api/finance/tags/trend?by=${TC.tby}${TC.view ? `&view=${TC.view}` : ''}`).catch(e => { if (TC.view) { TC.view = ''; return null; } throw e; })]);
+    if (!r) return again();
+    if (!host.isConnected) return;
+    const cur = S.ov.homeCurrency; const seg = tcSeg;
+    const all = r.series.map((x, i) => ({ ...x, c: i < TPAL.length ? TPAL[i] : '#5b6577', grey: i >= TPAL.length }));
+    const shown = TC.view ? all : all.filter(x => !TC.hide.has(x.name));
+    if (TC.pt < 0 || TC.pt > 11) TC.pt = 11;
+    const label = (b, short) => TC.tby === 'week' ? new Date(`${b}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : new Date(`${b}T12:00:00Z`).toLocaleDateString('en-GB', { month: short ? 'short' : 'long', ...(short ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+    const fmt = v => TC.by === 'count' ? `${v} line${v === 1 ? '' : 's'}` : money(v, cur, { whole: true });
+    const val = (x, i) => TC.by === 'count' ? x.lines[i] : x.spent[i];
+    const view = vs.views.find(v => v.id === TC.view);
+    host.innerHTML = `<div class="fin-tch"><b>${C.icon('tag')}${wide ? 'Tags' : 'Your tags'}</b>${seg('mode', [['cloud', 'Cloud'], ['time', 'Over time']])}</div>
+      <div class="fin-tviews" role="group" aria-label="Views">${[['', 'All tags'], ...vs.views.map(v => [v.id, v.name])].map(([id, n]) => `<button class="fin-tview ${TC.view === id ? 'on' : ''}" data-tview="${id}" aria-pressed="${TC.view === id}">${C.esc(n)}</button>`).join('')}<button class="fin-tview add" data-tvnew>+ New view</button></div>
+      <div class="fin-tcspan">${seg('tby', [['month', 'Months'], ['week', 'Weeks']])}${seg('by', [['spent', 'Spent'], ['count', 'Lines']])}</div>
+      ${all.length ? `<div class="fin-tw ${wide ? 'wide' : ''}"><div><div class="fin-tchart" data-tchart></div><div class="fin-tread" data-tread aria-live="polite"></div></div>
+        <div class="fin-tleg">${TC.view ? '' : `<div class="fin-tlegh"><span>${shown.length} of ${all.length} shown</span><span><button class="text-btn small" data-tall>All</button><button class="text-btn small" data-tnone>None</button></span></div>`}
+          ${all.map(x => `<div class="fin-tli ${TC.view || !TC.hide.has(x.name) ? 'on' : ''}">${TC.view ? '' : `<input type="checkbox" data-tsh="${C.esc(x.name)}" aria-label="Show ${C.esc(x.name)}" ${TC.hide.has(x.name) ? '' : 'checked'}>`}<i style="background:${x.c}"></i><button class="text-btn" data-tgo="${C.esc(x.tags.length === 1 ? x.tags[0] : '')}" ${x.tags.length === 1 ? '' : 'disabled'} title="${x.tags.length === 1 ? 'Show its lines' : C.esc(x.tags.map(t => '#' + t).join(' + '))}">${C.esc(x.name)}</button><em>${C.esc(TC.by === 'count' ? String(x.count) : money(x.total, cur, { whole: true }))}</em></div>`).join('')}
+          ${TC.view ? `<button class="text-btn small" data-tvedit>Edit this view</button>` : `<button class="text-btn small" data-tvsave ${shown.length ? '' : 'disabled'}>Save these as a view…</button>`}
+        </div></div>` : `<p class="muted small">No tagged lines in the last 12 ${TC.tby === 'week' ? 'weeks' : 'months'}.</p>`}`;
+    const draw = () => {
+        const box = host.querySelector('[data-tchart]'); if (!box) return;
+        const W = Math.max(260, box.clientWidth || 340), H = wide ? 250 : 210, P = { l: 44, r: shown.length > 6 ? 96 : 84, t: 10, b: 22 };
+        const vals = shown.flatMap(x => r.buckets.map((_, i) => val(x, i)));
+        const top = Math.max(1, ...vals), bot = Math.min(0, ...vals);
+        const x = i => P.l + i * (W - P.l - P.r) / 11, y = v => H - P.b - (v - bot) / (top - bot) * (H - P.t - P.b);
+        const tick = v => TC.by === 'count' ? String(Math.round(v)) : money(v, cur, { whole: true });
+        let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Spending by tag per ${TC.tby}">`;
+        for (const v of [bot, (top + bot) / 2, top]) svg += `<line class="gl" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${P.l - 6}" y="${y(v) + 3.5}" text-anchor="end">${C.esc(tick(v))}</text>`;
+        if (bot < 0) svg += `<line class="zl" x1="${P.l}" x2="${W - P.r}" y1="${y(0)}" y2="${y(0)}"/>`;
+        r.buckets.forEach((b, i) => { if (W > 520 || i % 2 === 1) svg += `<text class="ax" x="${x(i)}" y="${H - 6}" text-anchor="middle">${C.esc(label(b, true))}</text>`; });
+        svg += `<line class="xh" x1="${x(TC.pt)}" x2="${x(TC.pt)}" y1="${P.t}" y2="${H - P.b}"/>`;
+        const order = [...shown].sort((a, b) => (a.grey === b.grey ? 0 : a.grey ? -1 : 1));
+        for (const s of order) svg += `<path class="ln ${s.grey ? 'grey' : ''}" stroke="${s.c}" d="${r.buckets.map((_, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(val(s, i)).toFixed(1)}`).join('')}"/>`;
+        for (const s of order) svg += `<circle class="dt" cx="${x(TC.pt)}" cy="${y(val(s, TC.pt))}" r="${s.grey ? 3 : 4.5}" fill="${s.c}"/>`;
+        // End labels for the coloured lines (grey ones are named in the readout and the list), nudged apart and kept
+        // above the axis.
+        const ends = shown.filter(s => !s.grey).map(s => ({ s, yy: y(val(s, 11)) })).sort((a, b) => a.yy - b.yy);
+        for (let i = 1; i < ends.length; i++) if (ends[i].yy - ends[i - 1].yy < 12) ends[i].yy = ends[i - 1].yy + 12;
+        for (let i = ends.length - 1; i >= 0; i--) ends[i].yy = Math.min(ends[i].yy, i === ends.length - 1 ? H - P.b - 4 : ends[i + 1].yy - 12);
+        for (const e of ends) svg += `<text class="lab" x="${x(11) + 7}" y="${e.yy + 4}">${C.esc(e.s.name.length > 14 ? e.s.name.slice(0, 13) + '…' : e.s.name)}</text>`;
+        svg += `<rect class="hit" x="${P.l - 10}" y="0" width="${W - P.l - P.r + 20}" height="${H}"/></svg>`;
+        box.innerHTML = svg;
+        const read = host.querySelector('[data-tread]');
+        const rows = shown.map(s => ({ s, v: val(s, TC.pt) })).sort((a, b) => b.v - a.v);
+        read.innerHTML = `<b>${C.esc(label(r.buckets[TC.pt]))}</b>${rows.slice(0, 12).map(({ s, v }) => `<span><i style="background:${s.c}"></i>${C.esc(s.name)}</span><em>${C.esc(fmt(v))}</em>`).join('')}${rows.length > 12 ? `<span class="muted">${rows.length - 12} more</span><em></em>` : ''}`;
+        const hit = box.querySelector('.hit');
+        const pick = e => { const bx = box.querySelector('svg').getBoundingClientRect(); const px = (e.clientX - bx.left) * (W / bx.width); const i = Math.max(0, Math.min(11, Math.round((px - P.l) / ((W - P.l - P.r) / 11)))); if (i !== TC.pt) { TC.pt = i; draw(); } };
+        hit.addEventListener('pointermove', pick); hit.addEventListener('click', pick);
+    };
+    draw();
+    host.querySelectorAll('[data-tcseg]').forEach(b => b.onclick = () => { TC[b.dataset.tcseg] = b.dataset.v; again(); });
+    host.querySelectorAll('[data-tview]').forEach(b => b.onclick = () => { TC.view = b.dataset.tview; again(); });
+    host.querySelectorAll('[data-tsh]').forEach(b => b.onchange = () => { if (b.checked) TC.hide.delete(b.dataset.tsh); else TC.hide.add(b.dataset.tsh); again(); });
+    host.querySelector('[data-tall]')?.addEventListener('click', () => { TC.hide.clear(); again(); });
+    host.querySelector('[data-tnone]')?.addEventListener('click', () => { for (const x of all) TC.hide.add(x.name); again(); });
+    host.querySelectorAll('[data-tgo]').forEach(b => b.onclick = () => { if (b.dataset.tgo) tcGo(b.dataset.tgo, wide, onPick); });
+    host.querySelector('[data-tvnew]')?.addEventListener('click', () => viewEditor(null, [], again));
+    host.querySelector('[data-tvsave]')?.addEventListener('click', () => viewEditor(null, shown.slice(0, 8).map(x => ({ name: '', tags: x.tags })), again));
+    host.querySelector('[data-tvedit]')?.addEventListener('click', () => viewEditor(view, null, again));
+}
+// Make or change a view: a name and up to eight lines, each one tag or several together. Tags come from a dropdown
+// of every tag, A to Z.
+async function viewEditor(view, preset, done) {
+    const { tags } = await fget('/api/finance/tags');
+    const az = [...tags].sort((a, b) => a.tag.localeCompare(b.tag));
+    let ser = (view ? view.series : preset || []).map(x => ({ name: x.name || '', tags: [...x.tags] }));
+    const { panel, close } = C.openDialog(`<div class="fin-row-h" style="margin-bottom:8px"><h2 style="margin:0">${view ? 'Edit view' : 'New view'}</h2><button class="icon-btn" data-close aria-label="Close">${C.icon('x')}</button></div>
+      <label class="fin-field">Name<input name="vn" maxlength="40" value="${C.esc(view?.name || '')}" placeholder="e.g. Nights and gifts"></label>
+      <div class="fin-vser" data-vser></div>
+      <div class="fin-acts" style="margin-top:14px">${view ? '<button class="btn danger" data-vdelv>Delete view</button>' : ''}<span style="flex:1"></span><button class="btn" data-close>Cancel</button><button class="btn primary-ish" data-vsave>Save view</button></div>`, { size: 'sheet' });
+    const opts = (skip = []) => az.filter(t => !skip.includes(t.tag)).map(t => `<option value="${C.esc(t.tag)}">#${C.esc(t.tag)} (${t.count})</option>`).join('');
+    const paint = () => {
+        const box = panel.querySelector('[data-vser]');
+        box.innerHTML = ser.map((x, i) => `<div class="fin-vline"><i style="background:${i < TPAL.length ? TPAL[i] : '#5b6577'}"></i><div>
+            ${x.tags.length > 1 ? `<input class="fin-vname" data-vname="${i}" maxlength="40" value="${C.esc(x.name)}" placeholder="${C.esc(x.tags.map(t => '#' + t).join(' + '))}" aria-label="Name for this combo">` : ''}
+            <div class="fin-vtags">${x.tags.map((t, j) => `<span class="fin-vchip">#${C.esc(t)}<button data-vrm="${i}:${j}" aria-label="Take #${C.esc(t)} out">×</button></span>`).join('')}
+            <select data-vplus="${i}" aria-label="Add a tag to this line"><option value="">+ tag</option>${opts(x.tags)}</select></div></div>
+            <button class="icon-btn" data-vdel="${i}" aria-label="Remove this line">${C.icon('x')}</button></div>`).join('')
+          + (ser.length < 8 ? `<label class="fin-field">Add a line<select data-vadd><option value="">Pick a tag…</option>${opts()}</select></label>` : '<p class="muted small">Eight lines at most.</p>');
+        box.querySelectorAll('[data-vname]').forEach(n => n.oninput = () => { ser[+n.dataset.vname].name = n.value; });
+        box.querySelectorAll('[data-vrm]').forEach(b => b.onclick = () => { const [i, j] = b.dataset.vrm.split(':').map(Number); ser[i].tags.splice(j, 1); if (!ser[i].tags.length) ser.splice(i, 1); paint(); });
+        box.querySelectorAll('[data-vplus]').forEach(s => s.onchange = () => { if (s.value) { ser[+s.dataset.vplus].tags.push(s.value); paint(); } });
+        box.querySelectorAll('[data-vdel]').forEach(b => b.onclick = () => { ser.splice(+b.dataset.vdel, 1); paint(); });
+        box.querySelector('[data-vadd]')?.addEventListener('change', e => { if (e.target.value) { ser.push({ name: '', tags: [e.target.value] }); paint(); } });
+    };
+    paint();
+    panel.querySelector('[data-vsave]').onclick = async () => {
+        try { const v = await C.api('/api/finance/tags/views', { method: 'POST', body: { id: view?.id, name: panel.querySelector('[name=vn]').value, series: ser } }); TC.view = v.id; close(); done(); }
+        catch (e) { C.toast(e.message, true); }
+    };
+    panel.querySelector('[data-vdelv]')?.addEventListener('click', async e => {
+        const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete (tags stay)'; return; }
+        try { await C.api(`/api/finance/tags/views/${view.id}/delete`, { method: 'POST', body: {} }); TC.view = ''; close(); done(); } catch (e) { C.toast(e.message, true); }
+    });
 }
 
 // ---------- plans ----------
@@ -690,7 +835,7 @@ function planCard(p, cur) {
           <div class="fin-bar ${st}"><i style="width:${pct}%"></i></div><div class="fin-sub"><span>Spent <b>${C.esc(money(p.spent, cur))}</b> of ${C.esc(money(p.amount, cur, { whole: true }))}</span><span>${p.linked} payment${p.linked === 1 ? '' : 's'}</span></div>${acts}</div>`;
     }
     if (p.kind === 'goal') {
-        const pct = Math.min(100, Math.round((p.saved / p.amount) * 100));
+        const pct = Math.max(0, Math.min(100, Math.round((p.saved / p.amount) * 100)));
         return `<div class="fin-card fin-plan"><div class="fin-row-h"><b>${C.esc(p.name)}</b><span class="tag brass">Saving</span></div><div class="muted small">${p.monthly ? `${C.esc(money(p.monthly, cur, { whole: true }))} a month` : 'No monthly amount'}${p.end ? ` · by ${C.esc(fmtDay(p.end))}` : ''}</div>
           <div class="fin-bar warn"><i style="width:${pct}%"></i></div><div class="fin-sub"><span>Saved <b>${C.esc(money(p.saved, cur, { whole: true }))}</b> of ${C.esc(money(p.amount, cur, { whole: true }))}</span><span>${p.left ? (p.eta ? (p.onTrack === false ? `<span class="fin-warn">At this rate ${C.esc(fmtDay(p.eta))}${p.needMonthly ? ` · needs ${C.esc(money(p.needMonthly, cur, { whole: true }))} a month` : ''}</span>` : p.saved ? `On track for ${C.esc(fmtDay(p.eta))}` : `Done by ${C.esc(fmtDay(p.eta))} at this pace`) : p.needMonthly ? `Needs ${C.esc(money(p.needMonthly, cur, { whole: true }))} a month` : '') : 'Reached'}</span></div>
           <p class="muted small">Savings moves tagged #${C.esc(p.tag)} count towards it.</p>${acts}</div>`;
@@ -766,10 +911,10 @@ async function renderChat(el) {
     const card = m => { const p = m.plan; const st = m.planStatus; return `<div class="fin-plancard ${st || ''}"><div class="t"><span>${C.esc(p.name)}</span><span>${C.esc(money(p.amount, cur, { whole: true }))}</span></div>
       <div class="r"><span>${p.kind === 'budget' ? `${C.esc(fmtDay(p.start || new Date().toISOString().slice(0, 10)))}${p.end && p.end !== p.start ? ` – ${C.esc(fmtDay(p.end))}` : ''}` : p.kind === 'goal' ? `${p.monthly ? `${C.esc(money(p.monthly, cur, { whole: true }))} a month` : 'Savings goal'}${p.end ? ` · by ${C.esc(fmtDay(p.end))}` : ''}` : `${C.esc(merchantTitle(p.provider || 'Pay later'))} · ${p.instalments || 3} instalments`}</span><span class="muted">${p.kind === 'budget' ? 'Budget' : p.kind === 'goal' ? 'Savings goal' : 'Pay later'}</span></div>
       ${st === 'confirmed' ? '<div class="muted small">Saved in Plans.</div>' : st === 'dismissed' ? '<div class="muted small">Not saved.</div>' : `<div class="fin-acts"><button class="mini y" data-cconf="${m.id}">Confirm plan</button><button class="mini" data-cdis="${m.id}">Not now</button></div>`}</div>`; };
-    el.innerHTML = `<div class="fin-chat">${r.messages.length ? r.messages.map((m, i, all) => m.role === 'system' ? `<div class="fin-sys">${C.esc(m.text)}</div>` : `<div class="fin-bub ${m.role === 'me' ? 'me' : 'pl'}">${C.esc(m.text).replace(/\n/g, '<br>')}</div>${m.plan ? card(m) : ''}${m.lines?.length ? `<button class="fin-clines" data-clines="${C.esc(m.id)}">${C.icon('search')}Show ${m.lines.length === 1 ? 'this line' : `these ${m.lines.length} lines`}</button>` : ''}${all[i + 1]?.role !== m.role && m.at ? `<div class="fin-when ${m.role === 'me' ? 'me' : ''}">${m.role === 'me' ? '' : 'Finance · '}${C.esc(chatTime(m.at))}</div>` : ''}`).join('') : `<div class="fin-empty">${C.icon('claude')}<h3>Ask about your money</h3><p class="muted">Answers come from your own figures; a plan is only saved when you confirm it.</p><div class="fin-starters">${CHAT_STARTERS.map(s => `<button class="fin-starter" data-start="${C.esc(s)}">${C.esc(s)}</button>`).join('')}</div></div>`}
+    el.innerHTML = `<div class="fin-chat">${r.messages.length ? r.messages.map((m, i, all) => m.role === 'system' ? `<div class="fin-sys">${C.esc(m.text)}</div>` : `<div class="fin-bub ${m.role === 'me' ? 'me' : 'pl'} ${m.queued ? 'queued' : ''}">${C.esc(m.text).replace(/\n/g, '<br>')}${m.queued ? '<span class="fin-q">Waiting: sent when this answer is done</span>' : ''}</div>${m.plan ? card(m) : ''}${m.lines?.length ? `<button class="fin-clines" data-clines="${C.esc(m.id)}">${C.icon('search')}Show ${m.lines.length === 1 ? 'this line' : `these ${m.lines.length} lines`}</button>` : ''}${all[i + 1]?.role !== m.role && m.at ? `<div class="fin-when ${m.role === 'me' ? 'me' : ''}">${m.role === 'me' ? '' : 'Finance · '}${C.esc(chatTime(m.at))}</div>` : ''}`).join('') : `<div class="fin-empty">${C.icon('claude')}<h3>Ask about your money</h3><p class="muted">Answers come from your own figures; a plan is only saved when you confirm it.</p><div class="fin-starters">${CHAT_STARTERS.map(s => `<button class="fin-starter" data-start="${C.esc(s)}">${C.esc(s)}</button>`).join('')}</div></div>`}
       ${r.pending ? `<div class="fin-bub pl typing" aria-label="Working it out">${C.icon('claude')}<span class="dots"><i></i><i></i><i></i></span><span class="muted small">Working it out from your figures</span></div>` : ''}${r.failed ? `<div class="fin-sys">${C.esc(r.failed)}</div>` : ''}</div>
       ${r.messages.length && !r.pending ? `<div class="fin-quick">${CHAT_QUICK.map(s => `<button class="fin-idea" data-start="${C.esc(s)}">${C.esc(s)}</button>`).join('')}</div>` : ''}
-      <form class="fin-input" id="fin-chat-f"><input name="t" placeholder="Ask, tell it about a day, or a plan…" autocomplete="off" ${r.pending ? 'disabled' : ''}>${SpeechRec ? `<button type="button" class="icon-btn fin-mic" data-mic aria-label="Speak" ${r.pending ? 'disabled' : ''}>${C.icon('mic')}</button>` : ''}<button class="icon-btn" ${r.pending ? 'disabled' : ''} aria-label="Send">${C.icon('send')}</button></form>
+      <form class="fin-input" id="fin-chat-f"><input name="t" placeholder="${r.pending ? 'Add another; it goes when this answer is done' : 'Ask, tell it about a day, or a plan…'}" autocomplete="off">${SpeechRec ? `<button type="button" class="icon-btn fin-mic" data-mic aria-label="Speak">${C.icon('mic')}</button>` : ''}<button class="icon-btn" aria-label="Send">${C.icon('send')}</button></form>
       ${r.messages.length ? '<button class="text-btn fin-clear" data-cclear>Clear the chat</button>' : ''}`;
     const f = el.querySelector('#fin-chat-f');
     const mic = el.querySelector('[data-mic]');
@@ -795,7 +940,10 @@ async function renderChat(el) {
     // The lines the latest answer was about are highlighted in the Spending table beside a docked chat.
     chatHl = new Set([...r.messages].reverse().find(m => m.lines?.length)?.lines || []);
     document.querySelectorAll('#fin-body .fin-tr.ln').forEach(row => row.classList.toggle('hl', chatHl.has(row.dataset.tx)));
-    el.querySelector('.fin-chat')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    // Scroll the chat's own box only: scrollIntoView also scrolls the page (and on iPhone the whole window), which
+    // pushed the Finance header off the top.
+    const box = el.querySelector('.fin-chat'); if (box && box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
+    else if (!el.closest('.fin-chatsheet')) { const pg = document.getElementById('page-finance'); if (pg) pg.scrollTop = pg.scrollHeight; }
     // While an answer is on its way, look again every few seconds (only while this screen is open).
     if (r.pending) chatPoll = setTimeout(() => { if (el.isConnected && (el.closest('.fin-chatsheet') || (S.tab === 'chat' && !document.getElementById('page-finance')?.hidden))) renderChat(el).catch(() => {}); }, 4000);
 }

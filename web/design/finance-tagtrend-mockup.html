@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance tags over time (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All tags and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 32px 28px 60px; }
+  .intro { max-width: 1100px; margin: 0 auto 24px; color: var(--mist); font-size: 14.5px; line-height: 1.55; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 8px; } .intro b { color: var(--foam); }
+  .z-row { display: flex; gap: 36px; justify-content: center; flex-wrap: wrap; align-items: flex-start; }
+  .z-fig { width: 390px; } .z-fig.z-wide { width: 700px; }
+  .z-cap { color: var(--mist); font-size: 13.5px; line-height: 1.45; margin-top: 12px; } .z-cap b { color: var(--foam); }
+  .z-frame { border: 1px solid var(--rail); border-radius: 26px; padding: 16px; background: var(--sea); }
+  .z-card { background: var(--hull); border: 1px solid var(--rail); border-radius: 18px; padding: 14px 12px; }
+  .z-h { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 10px; gap: 8px; }
+  .z-h b { font-size: 15px; }
+  .z-tg { display: inline-flex; gap: 2px; padding: 2px; background: var(--sea-2); border: 1px solid var(--rail); border-radius: 9px; }
+  .z-tg i { font-style: normal; font-size: 12px; padding: 3px 9px; border-radius: 7px; color: var(--mist); cursor: pointer; }
+  .z-tg i.z-on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .z-sub { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 8px; }
+  .z-chart { position: relative; }
+  .z-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .z-chart .ax { fill: var(--dim); font-size: 10.5px; }
+  .z-chart .gl { stroke: rgba(255,255,255,.07); stroke-width: 1; }
+  .z-chart .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .z-chart .dt { stroke: var(--hull); stroke-width: 2; }
+  .z-chart .xh { stroke: rgba(255,255,255,.28); stroke-width: 1; }
+  .z-chart .lab { font-size: 11px; font-weight: 650; fill: var(--foam); }
+  .z-tip { position: absolute; background: var(--sea-2); border: 1px solid var(--rail); border-radius: 10px; padding: 7px 9px; font-size: 12px; min-width: 132px; box-shadow: 0 8px 20px -10px rgba(0,0,0,.7); pointer-events: none; }
+  .z-tip b { display: block; margin-bottom: 4px; font-size: 12px; }
+  .z-tip div { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 6px; align-items: center; }
+  .z-tip i { width: 8px; height: 8px; border-radius: 2px; } .z-tip em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+  .z-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .z-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px 4px 8px; border-radius: 999px; border: 1px solid var(--rail); color: var(--mist); background: none; cursor: pointer; }
+  .z-chip i { width: 9px; height: 9px; border-radius: 3px; border: 1.5px solid var(--dim); }
+  .z-chip.z-on { color: var(--foam); border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.04); }
+  .z-chip.z-on i { border: 0; }
+  .z-chip small { color: var(--dim); font-size: 11px; }
+  .z-note { font-size: 12px; color: var(--mist); margin-top: 8px; line-height: 1.45; }
+  .z-two { display: grid; grid-template-columns: minmax(0,1fr) 190px; gap: 16px; }
+  .z-legend { display: flex; flex-direction: column; gap: 2px; }
+  .z-legend label { display: grid; grid-template-columns: 18px 10px 1fr auto; gap: 6px; align-items: center; font-size: 12.5px; padding: 4px 6px; border-radius: 8px; color: var(--mist); cursor: pointer; }
+  .z-legend label.z-on { color: var(--foam); background: rgba(255,255,255,.03); }
+  .z-legend label i { width: 9px; height: 9px; border-radius: 3px; } .z-legend label em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--dim); font-size: 11.5px; }
+  .z-legend input { accent-color: var(--brass); margin: 0; }
+  .z-legend h5 { font-size: 11.5px; color: var(--dim); font-weight: 600; margin: 4px 6px 4px; }
+  .z-dd { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--rail); background: var(--sea-2); color: var(--foam); font-size: 13.5px; }
+  .z-dd.sm { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; gap: 8px; border-radius: 9px; }
+  .z-menu { margin-top: 6px; background: var(--sea-2); border: 1px solid var(--rail); border-radius: 12px; padding: 6px; box-shadow: 0 14px 28px -14px rgba(0,0,0,.8); }
+  .z-menu .z-search, .z-menu .z-opt { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; font-size: 13px; }
+  .z-menu .z-search { color: var(--dim); border: 1px solid var(--rail); margin-bottom: 4px; }
+  .z-menu .z-opt em { font-style: normal; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .z-menu .z-opt.z-act { background: rgba(255,255,255,.06); }
+  .z-menu .z-opt.z-new { color: var(--brass); border-top: 1px solid var(--rail); border-radius: 0 0 8px 8px; margin-top: 2px; }
+  .z-menu label.z-opt { display: grid; grid-template-columns: 18px 10px 1fr auto; cursor: pointer; }
+  .z-menu label.z-opt i { width: 9px; height: 9px; border-radius: 3px; }
+  .z-menu label.z-opt input { accent-color: var(--brass); margin: 0; }
+  .z-menu .z-foot { font-size: 11.5px; color: var(--dim); padding: 6px 8px 2px; }
+  .z-lab { display: block; font-size: 13px; color: var(--mist); margin: 4px 2px 6px; }
+  .z-tf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--brass); background: var(--sea-2); }
+  .z-tc { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; padding: 3px 6px 3px 9px; border-radius: 999px; background: rgba(255,255,255,.07); }
+  .z-tc i { font-style: normal; color: var(--dim); }
+  .z-in { font-size: 13.5px; } .z-in em { font-style: normal; color: var(--brass); }
+  .z-views { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 2px 10px; }
+  .z-view { font-size: 12.5px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--rail); color: var(--mist); background: none; }
+  .z-view.z-on { background: var(--foam); color: #0B1424; font-weight: 600; border-color: var(--foam); }
+  .z-view.z-add { color: var(--brass); border-style: dashed; }
+  .z-ed { display: flex; flex-direction: column; gap: 8px; }
+  .z-name { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--rail); background: var(--sea-2); font-size: 14px; font-weight: 600; }
+  .z-ser { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--sea-2); border: 1px solid var(--rail); }
+  .z-ser i { width: 10px; height: 10px; border-radius: 3px; }
+  .z-ser .z-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12.5px; }
+  .z-ser .z-tags b { font-size: 13px; margin-right: 4px; }
+  .z-ser .z-tags span.z-plus { color: var(--dim); }
+  .z-ser .z-x { color: var(--dim); font-size: 13px; }
+  .z-addl { font-size: 13px; color: var(--brass); padding: 6px 4px; }
+  .z-row3 { display: flex; gap: 8px; margin-top: 4px; }
+  .z-btn { flex: 1; text-align: center; padding: 9px; border-radius: 12px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--rail); }
+  .z-btn.z-pri { background: var(--brass); color: var(--brass-ink); border-color: var(--brass); }
+</style></head><body>
+<div class="intro">
+  <h1>Your tags over time</h1>
+  The tag card gets a <b>Cloud / Over time</b> switch. Over time draws spending as lines, <b>month by month</b> (or week by
+  week). It starts with <b>all your tags</b>, each its own line. You can <b>save views</b>: a few named graphs you switch
+  between with one tap, each with just the lines you want. A line can be <b>one tag or several together</b> (a combo, e.g.
+  #pub + #club as "Going out"; a payment with both tags counts once). Tap or hover a month for every line's figure; each
+  line is named at its end, so colour is never the only clue.
+</div>
+<div class="z-row">
+  <div class="z-fig">
+    <div class="z-frame">
+      <div class="z-card">
+        <div class="z-h"><b>Your tags</b><span class="z-tg"><i>Cloud</i><i class="z-on">Over time</i></span></div>
+        <div class="z-views"><button class="z-view">All tags</button><button class="z-view z-on">Nights &amp; gifts</button><button class="z-view">Trips</button><button class="z-view z-add">+ New view</button></div>
+        <div class="z-sub"><span class="z-tg"><i class="z-on">Months</i><i>Weeks</i></span><span class="z-tg"><i class="z-on">Spent</i><i>Lines</i></span></div>
+        <div class="z-chart" id="c1"></div>
+        <p class="z-note">A saved view: two combos and one tag. Long-press a view to edit, rename or delete it.</p>
+      </div>
+    </div>
+    <p class="z-cap"><b>On a phone</b>: in the tag card on Patterns, your views as a row of buttons above the graph.</p>
+  </div>
+  <div class="z-fig z-wide">
+    <div class="z-frame" style="border-radius:16px">
+      <div class="z-card">
+        <div class="z-h"><b>Tags</b><span style="display:flex;gap:6px"><span class="z-tg"><i>Cloud</i><i class="z-on">Over time</i></span><span class="z-tg"><i class="z-on">Months</i><i>Weeks</i></span></span></div>
+        <div class="z-views"><button class="z-view z-on">All tags</button><button class="z-view">Nights &amp; gifts</button><button class="z-view">Trips</button><button class="z-view z-add">+ New view</button></div>
+        <div class="z-two">
+          <div class="z-chart" id="c2"></div>
+          <div class="z-legend" id="k2"></div>
+        </div>
+        <p class="z-note">All tags: untick any to hide it, then "Save as a view" keeps that choice. Click a line to show its payments in the table below.</p>
+      </div>
+    </div>
+    <p class="z-cap"><b>On a wide screen</b>: above the Spending table, the lines as a tick list beside the graph.</p>
+  </div>
+</div>
+<div class="intro" style="margin-top:40px">
+  <h1>Making a view</h1>
+  Name it, then add lines. Each line is one tag or several added together (a combo), picked from a dropdown of
+  <b>all your tags</b>. Colours stay with each line while it is in the view.
+</div>
+<div class="z-row">
+  <div class="z-fig">
+    <div class="z-frame">
+      <div class="z-card">
+        <div class="z-h"><b>New view</b><span class="muted small">Cancel</span></div>
+        <div class="z-ed">
+          <div class="z-name">Nights &amp; gifts</div>
+          <div class="z-ser"><i style="background:#338ced"></i><div class="z-tags"><b>Going out</b>#pub <span class="z-plus">+</span> #club <span class="z-plus">+ tag</span></div><span class="z-x">×</span></div>
+          <div class="z-ser"><i style="background:#e76624"></i><div class="z-tags"><b>Birthdays</b>#birthday <span class="z-plus">+</span> #gift <span class="z-plus">+ tag</span></div><span class="z-x">×</span></div>
+          <div class="z-ser"><i style="background:#00a888"></i><div class="z-tags">#climbing <span class="z-plus">+ tag</span></div><span class="z-x">×</span></div>
+          <div class="z-addl">+ Add a line</div>
+          <div class="z-menu" id="k3"></div>
+          <div class="z-row3"><span class="z-btn">Cancel</span><span class="z-btn z-pri">Save view</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="z-cap"><b>Editing a view</b>: "+ tag" on a line makes it a combo; a combo gets a name (defaults to its tags). The dropdown lists every tag.</p>
+  </div>
+</div>
+<div class="intro" style="margin-top:40px">
+  <h1>Adding tags: pick from your own</h1>
+  Wherever you add tags (a line's panel, the line sheet on a phone, ticking several lines and <b>Add a tag</b>), the tags a
+  line has show as chips you can remove, and typing opens a <b>dropdown of your tags, most used first</b>, narrowed as you
+  type. Enter or tap adds one; if nothing matches, the last row adds what you typed as a new tag.
+</div>
+<div class="z-row">
+  <div class="z-fig">
+    <div class="z-frame">
+      <div class="z-card">
+        <div class="z-h"><b>Zorblax Ltd</b><span class="muted small">−£15.24</span></div>
+        <label class="z-lab">Tags</label>
+        <div class="z-tf"><span class="z-tc">#work-lunch <i>×</i></span><span class="z-tc">#team <i>×</i></span><span class="z-in">cl<em>|</em></span></div>
+        <div class="z-menu z-sug">
+          <div class="z-opt z-act"><span>#<b>cl</b>imbing</span><em>34 lines</em></div>
+          <div class="z-opt"><span>#<b>cl</b>ub</span><em>14</em></div>
+          <div class="z-opt z-new"><span>Add <b>#cl</b> as a new tag</span></div>
+        </div>
+        <p class="z-note">Before typing, the dropdown lists your most used tags: #climbing 34 · #pub 33 · #work-lunch 24 · …</p>
+      </div>
+    </div>
+    <p class="z-cap"><b>On a line</b>: chips for its tags, the dropdown under the field. ↑/↓ and Enter work on a keyboard.</p>
+  </div>
+  <div class="z-fig">
+    <div class="z-frame">
+      <div class="z-card">
+        <div class="z-h"><b>3 ticked</b><span class="muted small">−£58.20</span></div>
+        <button class="z-dd"><span>Add a tag…</span><span>▾</span></button>
+        <div class="z-menu">
+          <div class="z-search">Search or type a new tag</div>
+          <div class="z-opt"><span>#climbing</span><em>34</em></div>
+          <div class="z-opt"><span>#pub</span><em>33</em></div>
+          <div class="z-opt"><span>#work-lunch</span><em>24</em></div>
+          <div class="z-opt"><span>#holiday</span><em>20</em></div>
+          <div class="z-opt"><span>#lisbon</span><em>20</em></div>
+          <div class="z-opt"><span>#club</span><em>14</em></div>
+        </div>
+      </div>
+    </div>
+    <p class="z-cap"><b>Several lines at once</b>: the same list, replacing the typed prompt. Picking one adds it to every ticked line.</p>
+  </div>
+</div>
+<script src="finance-tagtrend-mockup.js"></script>
+</body></html>

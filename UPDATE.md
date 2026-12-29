@@ -1390,6 +1390,32 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.47.0**: **Finance: tags over time, saved views, and a tags dropdown.** The tag card (Patterns on a phone,
+  above wide Spending) has Cloud / Over time. Over time draws spending (or number of lines) per month or week, the last
+  12, as lines: "All tags" starts with every tag (untick to hide one; All / None), and **saved views** keep a named set
+  of up to 8 lines, each one tag or a **combo** of several (a line with two of its tags counts once; money back comes
+  off). Views are kept on the box (`tag-views.json`; `GET/POST /api/finance/tags/views`, `POST
+  /api/finance/tags/views/:id/delete`; `GET /api/finance/tags/trend?by=month|week&view=`), 12 at most. The first eight
+  lines get the validated categorical hues in a fixed order (a line keeps its colour when others are hidden), later
+  ones are grey; coloured lines are named at their ends and the picked month's figures are listed under the graph.
+  Picking tags for a view uses a dropdown of every tag, A to Z. Adding tags to a line opens a dropdown of their tags,
+  **most used first**, narrowed as they type (↑/↓, Enter, or a tap; the last row adds a new tag), and "Add a tag" on
+  ticked lines is now a dropdown too. Includes 2.46.1, which was not released on its own.
+- **2.46.1**: **Finance chat fixes.** Long chats failed with "command too long": an agent's first prompt went to
+  tmux twice (under both the `PLATO_` and `PORTHOLE_` names) and the chat history in it had no cap, so it passed tmux's
+  command size limit. The first prompt now goes in once, and the history is cut (each message to 600 characters, 5000
+  in all). Messages sent while an answer is on its way are queued (shown as waiting) and go to the next agent together
+  when the answer lands, or when the agent stops. The chat can read mail when a Gmail connector is set up, with the
+  same read-only tools as the email job (write tools refused, still no web). On a phone the Finance header stays at
+  the top while the page scrolls, the chat scrolls only its own box (scrollIntoView moved the whole page on iPhone),
+  and the page is put back when the keyboard closes. **Money that comes back:** money in placed under a spending
+  category (a refund, a friend paying their share) now comes off that spending; placed under Saving or Investing (taken
+  out of savings) it comes off what was saved, as does a line naming their own savings account ("FROM RAINY DAY").
+  Money in and Income leave both alone; a built-in guess never turns money in into money back, and "Always put … here"
+  starts unticked on money in. A line's panel says what money in will do. A pay period where more came out of savings
+  than went in shows "took out £X more than you put in". Lines placed before this keep what they were until placed
+  again. Adds the over-time mockup for tags
+  (`web/design/finance-tagtrend-mockup.html`).
 - **2.46.0**: **Finance: your tags as a cloud.** Each tag is sized by what its lines cost (or by how many lines have
   it), and tags that keep turning up on the same lines sit together in one group, so a trip's tags or a hobby's read
   as one. Two tags join when they share at least 2 lines and at least 40% of the smaller one's lines; the strongest

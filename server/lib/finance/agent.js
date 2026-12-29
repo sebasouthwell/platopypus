@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 
 let ROOT = null, runner = null, alive = () => false;
 export function setup({ root, run, isAlive }) { ROOT = root; if (run) runner = run; if (isAlive) alive = isAlive; }
+export const isAlive = name => !!name && alive(name);
 const A = (...x) => path.join(ROOT, '.platopypus', ...x);
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(v, null, 2), { mode: 0o600 }); fs.renameSync(t, f); };
@@ -49,11 +50,12 @@ export const MAIL_READ_TOOLS = ['search_threads', 'get_thread', 'get_message', '
 export const MAIL_WRITE_TOOLS = ['send_message', 'create_draft', 'update_draft', 'delete_draft', 'reply', 'forward', 'trash_message', 'trash_thread', 'label_message', 'label_thread', 'create_label', 'delete_label', 'update_label', 'update_message_labels', 'mark_message_spam', 'mark_thread_spam', 'download_gmail_attachment'].map(t => `mcp__claude_ai_Gmail__${t}`);
 // Flags for a Finance one-shot (Claude Code): replaces --dangerously-skip-permissions. In print mode a tool that is
 // not allowed is refused (there is no one to ask). --tools '' removes every built-in tool (Bash, WebFetch, WebSearch,
-// file tools). Only the email job loads other MCP servers (it needs the mail connector), and of those only the
+// file tools). Only the email job and the chat load other MCP servers (for the mail connector), and of those only the
 // Gmail read tools are allowed; its write tools are refused outright.
 export function lockedFlags(name) {
     const job = jobOfShell(name); if (!job) return null;
-    const mail = job === 'fin-mail', web = job === 'fin-price' ? ['WebSearch', 'WebFetch'] : job === 'fin-look' || job === 'fin-link' || job === 'fin-logo' ? ['WebSearch'] : [];
+    // The chat may read mail too (a receipt, an order, a bill) when the person has a mail connector: read tools only, no web.
+    const mail = job === 'fin-mail' || job === 'fin-chat', web = job === 'fin-price' ? ['WebSearch', 'WebFetch'] : job === 'fin-look' || job === 'fin-link' || job === 'fin-logo' ? ['WebSearch'] : [];
     const allow = [...JOB_TOOLS[job].map(t => `mcp__finance__${t}`), ...(mail ? MAIL_READ_TOOLS : []), ...web];
     return `--permission-mode default --tools '${web.join(',')}' --mcp-config '{"mcpServers":{"finance":{"command":"plato-mcp","args":["finance"]}}}'${mail ? '' : ' --strict-mcp-config'} --allowedTools '${allow.join(',')}'${mail ? ` --disallowedTools '${MAIL_WRITE_TOOLS.join(',')}'` : ''}`;
 }
@@ -108,7 +110,17 @@ export function say(role, text, extra = {}) { const c = chat(); const m = { id: 
 export function chatLines(mid) { const m = chat().messages.find(x => x.id === mid); return Array.isArray(m?.lines) ? m.lines : []; }
 export function clearChat() { saveChat({ messages: [] }); return { ok: true }; }
 export function cardDone(mid, status) { const c = chat(); const m = c.messages.find(x => x.id === mid); if (!m?.plan) throw httpError(404, 'No such plan card.'); m.planStatus = status; saveChat(c); return m; }
-export const history = (n = 12) => chat().messages.slice(-n).map(m => `${m.role === 'me' ? 'Person' : m.role === 'agent' ? 'You' : 'Note'}: ${m.text}${m.plan ? ` [plan card: ${m.plan.name}, ${m.planStatus || 'not confirmed yet'}]` : ''}`).join('\n');
+// The chat so far, for the next answer's prompt: the last n messages other than the ones being sent (`except`, ids)
+// and any still waiting, each cut to 600 characters and the oldest dropped past 5000 in all, so the prompt stays well
+// inside what tmux takes.
+export function history(n = 12, { except = [] } = {}) {
+    const out = chat().messages.filter(m => !m.queued && !except.includes(m.id)).slice(-n).map(m => { const t = String(m.text || ''); return `${m.role === 'me' ? 'Person' : m.role === 'agent' ? 'You' : 'Note'}: ${t.length > 600 ? `${t.slice(0, 600)}…` : t}${m.plan ? ` [plan card: ${m.plan.name}, ${m.planStatus || 'not confirmed yet'}]` : ''}`; });
+    while (out.length > 1 && out.join('\n').length > 5000) out.shift();
+    return out.join('\n');
+}
+// Messages sent while an answer was on its way wait here, then go to the next agent together.
+export const queued = () => chat().messages.filter(m => m.role === 'me' && m.queued);
+export function markQueued(ids, on) { const c = chat(); for (const m of c.messages) if (ids.includes(m.id)) { if (on) m.queued = true; else delete m.queued; } saveChat(c); }
 
 // ---------- check-ins (no agent: the box notices, the person answers in a tap) ----------
 const CHK = () => A('checkins.json');

@@ -995,6 +995,10 @@ async function handle(req, res) {
             if ((fm = rest.match(/^rules\/(r[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.removeRule(fm[1]));
             if (rest === 'tags' && method === 'GET') return send(res, 200, { tags: finance.allTags() });
             if (rest === 'tags/cloud' && method === 'GET') return send(res, 200, finance.tagCloud({ span: String(q.span || 'period') }));
+            if (rest === 'tags/trend' && method === 'GET') return send(res, 200, finance.tagTrend({ by: String(q.by || 'month'), view: String(q.view || '') }));
+            if (rest === 'tags/views' && method === 'GET') return send(res, 200, finance.tagViews());
+            if (rest === 'tags/views' && method === 'POST') return send(res, 200, finance.saveTagView(await body()));
+            if ((fm = rest.match(/^tags\/views\/(v[0-9a-f]{8})\/delete$/)) && method === 'POST') return send(res, 200, finance.deleteTagView(fm[1]));
             if (rest === 'income' && method === 'GET') return send(res, 200, { candidates: finance.incomeCandidates() });
             if (rest === 'log' && method === 'GET') return send(res, 200, { log: finance.readLog(200) });
             return send(res, 404, { error: 'Not found.' });

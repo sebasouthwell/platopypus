@@ -264,6 +264,44 @@ check('a bad day or an empty tag is refused', (() => { try { F.tagDay('yesterday
     check('no group grows past six tags, and an unknown span means this pay period', c.clusters.every(x => x.length <= 6) && F.tagCloud({ span: 'nope' }).span === 'period');
 }
 
+// ---- money that comes back: refunds and paybacks come off spending, withdrawals off saving ----
+{
+    const sav = F.addAccount({ name: 'Rainy Day', kind: 'savings' }); const savedPre = F.overview().saved; void sav;
+    const btxt = `Date,Time,Description,Amount\n${day(0)},08:01,ZQ REFUND SHOPCO,25.00\n${day(0)},08:02,ZQ SAM PAYBACK,10.00\n${day(0)},08:03,ZQ OUT OF SAVINGS,50.00\n${day(0)},08:04,ZQ BIRTHDAY MONEY,40.00\n${day(0)},08:05,FROM RAINY DAY,70.00`;
+    F.importFile({ account: main.id, name: 'back.csv', text: btxt, mapping: F.preview({ account: main.id, name: 'back.csv', text: btxt }).mapping });
+    const o0 = F.overview(); const ln = q => F.transactions({ q }).items[0];
+    check('money coming in is not spending until it is placed', ln('zq refund shopco').kind === 'money_in' && ln('zq birthday money').kind === 'money_in');
+    const before = o0.categories.find(c => c.category === 'shopping')?.spent || 0;
+    F.setCategory(ln('zq refund shopco').id, { category: 'shopping' });
+    F.setCategory(ln('zq sam payback').id, { category: 'eating-out' });
+    const o1 = F.overview();
+    check('a refund placed under a spending category comes off that spending', ln('zq refund shopco').kind === 'spend' && (o1.categories.find(c => c.category === 'shopping')?.spent || 0) === before - 2500, JSON.stringify([before, o1.categories.find(c => c.category === 'shopping')]));
+    check('…and off the pay period\'s spending', o1.spent === o0.spent - 3500, JSON.stringify([o0.spent, o1.spent]));
+    F.setCategory(ln('zq out of savings').id, { category: 'saving' });
+    check('money taken out of savings (to their savings account by name, or placed as Saving) comes off what was saved', ln('zq out of savings').kind === 'saving' && ln('from rainy day').kind === 'saving' && F.overview().saved === savedPre - 12000, JSON.stringify([savedPre, F.overview().saved]));
+    F.setCategory(ln('zq birthday money').id, { category: 'money-in' });
+    check('money in stays out of spending and saving', ln('zq birthday money').kind === 'money_in' && F.overview().spent === o1.spent);
+}
+
+// ---- tags over time: per month or week, combos count a line once, saved views ----
+{
+    const tr = F.tagTrend({ by: 'month' }); const g = n => tr.series.find(x => x.name === n);
+    check('the graph has twelve months, starting on the 1st', tr.buckets.length === 12 && tr.buckets.every(b => b.endsWith('-01')) && tr.buckets[11] === new Date().toISOString().slice(0, 8) + '01', JSON.stringify(tr.buckets.slice(-2)));
+    check('every tag is a series, its months adding up to its total', g('#zz-beach') && g('#zz-beach').spent.reduce((a, b) => a + b, 0) === g('#zz-beach').total && g('#zz-beach').count === 4, JSON.stringify(g('#zz-beach')));
+    const wk = F.tagTrend({ by: 'week' });
+    check('by week: twelve Mondays', wk.buckets.length === 12 && wk.buckets.every(b => new Date(`${b}T12:00:00Z`).getUTCDay() === 1), JSON.stringify(wk.buckets.slice(0, 2)));
+    let v = F.saveTagView({ name: 'Away', series: [{ name: 'Trip', tags: ['zz-trip', 'zz-beach'] }, { tags: ['#zz-gift'] }] });
+    const tv = F.tagTrend({ view: v.id });
+    check('a combo counts a line with both its tags once', tv.series[0].name === 'Trip' && tv.series[0].count === 7 && tv.series[0].total === g('#zz-trip').total, JSON.stringify([tv.series[0].count, tv.series[0].total, g('#zz-trip').total]));
+    check('an unnamed series is named by its tags, and the view keeps its order', tv.series[1].name === '#zz-gift' && tv.series.length === 2);
+    v = F.saveTagView({ id: v.id, name: 'Away again', series: [{ tags: ['zz-beach'] }] });
+    check('a view can be changed and is kept', F.tagViews().views.length === 1 && F.tagViews().views[0].name === 'Away again' && F.tagTrend({ view: v.id }).series.length === 1);
+    const bad = (f) => { try { f(); return null; } catch (e) { return e.status; } };
+    check('a view needs a name and a tag; an unknown one is not found', bad(() => F.saveTagView({ name: '', series: [{ tags: ['x'] }] })) === 400 && bad(() => F.saveTagView({ name: 'x', series: [] })) === 400 && bad(() => F.tagTrend({ view: 'v00000000' })) === 404);
+    F.deleteTagView(v.id);
+    check('a view can be deleted (its tags stay)', F.tagViews().views.length === 0 && F.tagTrend({}).series.some(x => x.name === '#zz-beach'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);
