@@ -2253,16 +2253,16 @@ body.cx { min-height: 100%; }
 .fin-pace .bars i.u { background: transparent; border: 1px dashed rgba(200,178,255,.45); }
 .fin-h2.fin-row-h .fin-tg.small button { font-size: 12.5px; padding: 4px 9px; }
 .fin-where .fin-donut { align-items: flex-start; }
-.fin-cats { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.fin-cat { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; font: inherit; color: var(--foam); background: none; border: 0; padding: 5px 0; text-align: left; cursor: pointer; transition: opacity .15s; }
-.fin-cat > i { width: 10px; height: 10px; border-radius: 3px; }
-.fin-cat .n { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fin-cat b { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.fin-cat .sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; }
-.fin-cat em { font-style: normal; font-size: 11px; color: var(--mist); white-space: nowrap; }
-.fin-cat.dim { opacity: .35; }
+.fin-tcats { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fin-tcat { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; font: inherit; color: var(--foam); background: none; border: 0; padding: 5px 0; text-align: left; cursor: pointer; transition: opacity .15s; }
+.fin-tcat > i { width: 10px; height: 10px; border-radius: 3px; }
+.fin-tcat .n { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-tcat b { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fin-tcat .sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; }
+.fin-tcat em { font-style: normal; font-size: 11px; color: var(--mist); white-space: nowrap; }
+.fin-tcat.dim { opacity: .35; }
 .fin-moves { display: flex; align-items: center; gap: 10px; width: 100%; font: inherit; font-size: 13.5px; color: var(--mist); background: none; border: 0; border-top: 1px solid var(--rail); padding: 10px 2px 4px; cursor: pointer; text-align: left; }
 .fin-moves .i { width: 16px; height: 16px; } .fin-moves > span:nth-child(2) { flex: 1; }
 @media (max-width: 380px) { .fin-gauges { grid-template-columns: 1fr 1fr; } .fin-g.main { grid-column: 1 / -1; } }
-@media (prefers-reduced-motion: reduce) { .fin-cat { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .fin-tcat { transition: none; } }
 .fin-g.main.calm .v { color: var(--foam); } .fin-g.calm .fin-gbar i { background: #338ced; }

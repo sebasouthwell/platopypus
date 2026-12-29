@@ -1390,6 +1390,8 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.44.6**: Overview's "This pay period" list lays out again: Today's category rows had reused its style names, so
+  the icons sat on top of the category names. Design mockup for Finance on a wide screen.
 - **2.44.5**: "Tag yesterday?" leaves out pay-later instalments, saving, investing and fees (nothing to tag there).
   CI: the smoke suite's one-shot refusal check used Antigravity, which has run one-shots since 2.18.1, so it failed
   and left a shell behind that failed the next two checks; it now checks a plain shell.

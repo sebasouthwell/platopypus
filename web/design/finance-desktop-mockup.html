@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance on a wide screen (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All names and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 36px 28px 80px; }
+  .intro { max-width: 1280px; margin: 0 auto 28px; color: var(--mist); font-size: 14.5px; line-height: 1.55; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 8px; }
+  .intro ul { margin: 8px 0 0 18px; } .intro li { margin: 3px 0; } .intro b { color: var(--foam); }
+  .figure { max-width: 1280px; margin: 0 auto 46px; }
+  .figure > h2 { font-size: 17px; margin: 0 2px 4px; }
+  .figure > .cap { margin: 0 2px 12px; color: var(--mist); font-size: 13.5px; line-height: 1.5; max-width: 900px; }
+  .figure > .cap b { color: var(--foam); font-weight: 600; }
+  .mwin { position: relative; width: 1280px; height: 800px; border-radius: 14px; border: 1px solid var(--rail); overflow: hidden; display: flex; background: radial-gradient(90% 40% at 60% -10%, rgba(42,86,150,.35), rgba(10,17,32,0) 60%), var(--sea); }
+  .mwin.night { background: radial-gradient(90% 40% at 60% -10%, rgba(110,60,170,.32), rgba(10,17,32,0) 60%), var(--sea); }
+  .mnav { width: 64px; flex: none; border-right: 1px solid var(--rail); display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 18px; }
+  .mnav i { width: 22px; height: 22px; border-radius: 7px; background: var(--hull-2); display: block; }
+  .mnav i.on { background: rgba(240,184,64,.6); }
+  .mmain { flex: 1; min-width: 0; padding: 14px 22px 0; display: flex; flex-direction: column; }
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .top .back { color: var(--brass); font-size: 14px; white-space: nowrap; } .top b { font-size: 16px; }
+  .seg { display: flex; gap: 2px; padding: 3px; background: var(--hull); border: 1px solid var(--rail); border-radius: 12px; white-space: nowrap; }
+  .seg span { padding: 6px 11px; border-radius: 9px; color: var(--mist); font-size: 13px; font-weight: 500; }
+  .seg span.on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .seg kbd { font: inherit; font-size: 10px; color: var(--dim); margin-left: 4px; }
+  .top .sp { flex: 1; }
+  .search { display: flex; align-items: center; gap: 8px; width: 240px; background: var(--hull); border: 1px solid var(--rail); border-radius: 11px; padding: 7px 10px; color: var(--dim); font-size: 13px; }
+  .search kbd { margin-left: auto; font: inherit; font-size: 11px; border: 1px solid var(--rail); border-radius: 5px; padding: 0 5px; }
+  .chatbtn { width: 34px; height: 34px; border-radius: 50%; background: var(--hull); display: grid; place-items: center; color: var(--brass); font-size: 15px; }
+  .chatbtn.on { background: var(--brass); color: var(--brass-ink); }
+  .cols { flex: 1; min-height: 0; display: grid; gap: 16px; }
+  .col { min-width: 0; overflow: hidden; }
+  .card { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .muted { color: var(--mist); } .small { font-size: 12.5px; } .dim { color: var(--dim); }
+  .num { font-variant-numeric: tabular-nums; }
+  .ok { color: var(--kelp); } .up { color: var(--flare); } .brass { color: var(--brass); } .amber { color: #f0a640; }
+  .h2 { font-size: 14.5px; font-weight: 650; margin: 4px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .h2 .muted { font-weight: 400; font-size: 12.5px; }
+  .tg { display: inline-flex; gap: 2px; padding: 2px; background: var(--hull); border: 1px solid var(--rail); border-radius: 9px; }
+  .tg span { font-size: 12px; padding: 3px 9px; border-radius: 7px; color: var(--mist); font-weight: 500; }
+  .tg span.on { background: var(--foam); color: #0B1424; }
+  /* gauges, stacked tall in the left column */
+  .g { background: var(--hull); border: 1px solid var(--rail); border-radius: 16px; padding: 13px 14px; margin-bottom: 10px; }
+  .g .l { font-size: 12.5px; color: var(--mist); display: flex; justify-content: space-between; }
+  .g .v { font-size: 30px; font-weight: 680; letter-spacing: -.02em; margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+  .g.main .v { font-size: 40px; }
+  .g .of { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 8px; border-radius: 4px; background: var(--hull-2); margin-top: 9px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  .bar u { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--foam); opacity: .8; border-radius: 1px; }
+  .g.tight { border-color: rgba(240,166,64,.45); }
+  .afford { display: flex; gap: 6px; align-items: center; background: var(--hull); border: 1px solid rgba(240,184,64,.45); border-radius: 14px; padding: 5px 5px 5px 12px; margin-bottom: 10px; }
+  .afford .q { flex: 1; font-size: 13.5px; color: var(--mist); }
+  .afford span.a { font-size: 12.5px; font-weight: 600; padding: 7px 9px; border-radius: 10px; background: var(--hull-2); }
+  .after { display: grid; grid-template-columns: 1fr auto auto; gap: 5px 12px; font-size: 13px; align-items: baseline; }
+  .after b { text-align: right; font-variant-numeric: tabular-nums; } .after s { color: var(--dim); text-decoration: none; text-align: right; font-variant-numeric: tabular-nums; }
+  /* where it's gone, wide */
+  .where { display: grid; grid-template-columns: 170px 1fr; gap: 18px; align-items: start; }
+  .donut { width: 170px; height: 170px; border-radius: 50%; position: relative; }
+  .donut::after { content: ''; position: absolute; inset: 26px; border-radius: 50%; background: var(--hull); }
+  .donut .c { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; text-align: center; font-size: 24px; font-weight: 680; }
+  .donut .c small { display: block; font-size: 11.5px; font-weight: 400; color: var(--mist); }
+  .cat { display: grid; grid-template-columns: 12px 1fr auto; gap: 4px 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--rail); }
+  .cat:first-child { border-top: 0; padding-top: 0; }
+  .cat .dot { width: 10px; height: 10px; border-radius: 3px; }
+  .cat .n { font-size: 13.5px; font-weight: 550; } .cat .a { font-size: 13.5px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .cat .track { grid-column: 2 / 4; position: relative; height: 5px; background: var(--hull-2); border-radius: 3px; }
+  .cat .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+  .cat .track u { position: absolute; top: -3px; width: 2px; height: 11px; background: var(--foam); opacity: .7; }
+  .cat .vs { grid-column: 2 / 4; font-size: 11.5px; color: var(--mist); }
+  /* lines */
+  .line { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--rail); }
+  .line:first-child { border-top: 0; }
+  .logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; }
+  .line .t b { font-size: 13.5px; font-weight: 600; display: block; } .line .t span { font-size: 11.5px; color: var(--mist); }
+  .line .a { font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--hull-2); color: var(--mist); margin-left: 4px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .btn { font-size: 12.5px; padding: 6px 11px; border-radius: 10px; background: var(--hull-2); border: 1px solid var(--rail); }
+  .btn.p { background: var(--brass); color: var(--brass-ink); border-color: transparent; font-weight: 600; }
+  /* spending table */
+  .rail h4 { font-size: 11.5px; color: var(--dim); font-weight: 600; margin: 14px 4px 6px; }
+  .rail h4:first-child { margin-top: 0; }
+  .fi { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 9px; color: var(--mist); }
+  .fi b { font-weight: 500; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .fi.on { background: var(--hull-2); color: var(--foam); }
+  .fi .dot { width: 8px; height: 8px; border-radius: 3px; }
+  .tbl { background: var(--hull); border: 1px solid var(--rail); border-radius: var(--radius); overflow: hidden; }
+  .tr { display: grid; grid-template-columns: 26px 64px 30px minmax(0, 1.5fr) 120px minmax(0, 1fr) 90px; gap: 10px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--rail); font-size: 13px; }
+  .tr.hd { border-top: 0; font-size: 11.5px; color: var(--dim); font-weight: 600; padding-top: 9px; padding-bottom: 9px; }
+  .tr.day { grid-template-columns: 1fr auto; background: rgba(255,255,255,.02); font-size: 11.5px; color: var(--mist); padding: 5px 12px; }
+  .tr.sel { background: rgba(51,140,237,.12); box-shadow: inset 3px 0 0 #338ced; }
+  .tr.chk { background: rgba(240,184,64,.07); }
+  .tr .ck { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--dim); }
+  .tr .ck.on { background: #338ced; border-color: #338ced; }
+  .tr .logo { width: 26px; height: 26px; border-radius: 8px; font-size: 11px; }
+  .tr .shop b { font-weight: 600; } .tr .shop span { color: var(--dim); font-size: 11.5px; margin-left: 6px; }
+  .tr .amt { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tr .cat2 { font-size: 12px; color: var(--mist); }
+  .tr .cat2.q { color: #f0a640; }
+  .bulk { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: rgba(51,140,237,.14); border-bottom: 1px solid var(--rail); font-size: 13px; }
+  .bulk .sp { flex: 1; }
+  .detail .row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--rail); }
+  .detail label { display: block; font-size: 11.5px; color: var(--dim); margin: 10px 0 4px; }
+  .field { background: var(--hull-2); border: 1px solid var(--rail); border-radius: 9px; padding: 7px 9px; font-size: 13px; }
+  .keys { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--dim); margin-top: 12px; }
+  .keys kbd { font: inherit; border: 1px solid var(--rail); border-radius: 5px; padding: 0 5px; color: var(--mist); margin-right: 3px; }
+  /* docked chat */
+  .dock { width: 380px; flex: none; border-left: 1px solid var(--rail); background: rgba(13,22,40,.92); display: flex; flex-direction: column; padding: 14px; }
+  .dock .hd { display: flex; justify-content: space-between; align-items: center; font-weight: 650; font-size: 15px; }
+  .dock .msgs { flex: 1; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; overflow: hidden; }
+  .me { align-self: flex-end; background: var(--brass); color: var(--brass-ink); border-radius: 14px 14px 4px 14px; padding: 8px 11px; font-size: 13px; max-width: 80%; }
+  .bot { background: var(--hull); border: 1px solid var(--rail); border-radius: 14px 14px 14px 4px; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+  .ans { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 8px 0; font-size: 12.5px; }
+  .ans b { text-align: right; font-variant-numeric: tabular-nums; }
+  .input { display: flex; align-items: center; gap: 8px; background: var(--hull); border: 1px solid var(--rail); border-radius: 12px; padding: 9px 11px; font-size: 13px; color: var(--dim); margin-top: 10px; }
+  .hl { box-shadow: inset 3px 0 0 var(--brass); background: rgba(240,184,64,.08); }
+  /* overview + bills */
+  .acgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .ac { background: var(--hull); border: 1px solid var(--rail); border-radius: 13px; padding: 10px 11px; }
+  .ac .n { font-size: 12px; color: var(--mist); } .ac .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; } .ac .s { font-size: 11px; color: var(--dim); }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal .dh { font-size: 11px; color: var(--dim); text-align: center; padding-bottom: 2px; }
+  .cal .d { min-height: 64px; background: var(--hull); border: 1px solid var(--rail); border-radius: 9px; padding: 5px 6px; font-size: 11px; color: var(--dim); }
+  .cal .d.x { opacity: .35; } .cal .d.today { border-color: var(--brass); }
+  .cal .d.pay { border-color: rgba(63,211,154,.6); }
+  .cal .b { display: block; margin-top: 3px; font-size: 10.5px; color: var(--foam); background: rgba(51,140,237,.22); border-radius: 5px; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cal .b.in { background: rgba(63,211,154,.22); }
+  .note { margin-top: 10px; font-size: 12.5px; color: var(--mist); }
+  .tag2 { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: rgba(240,184,64,.16); color: var(--brass); margin-left: 6px; }
+</style></head><body>
+
+<div class="intro">
+  <h1>Finance on a wide screen</h1>
+  On the box today, every Finance tab is the phone layout in a 720px column in the middle of the screen: on a laptop two thirds of it is empty, the tag chips and account tiles still scroll sideways, the chat sheet covers the lines it is talking about, and checking 100+ lines means opening a dialog for each one. The phone stays exactly as it is. From about 1100px wide, the same data gets laid out for a mouse and keyboard:
+  <ul>
+    <li><b>Today in three columns</b>: the numbers you decide with on the left, where it's gone in the middle, the jobs to do on the right. Nothing on Today needs scrolling.</li>
+    <li><b>Spending as a table</b> with a filter rail instead of chips, a detail pane instead of a dialog, ticking several lines to label them at once, and the keyboard to work through "to check".</li>
+    <li><b>Chat docked beside the page</b> instead of on top of it, so the lines it mentions are highlighted in the list.</li>
+    <li><b>Overview and Bills</b> use the width: accounts in a grid, categories in two columns, bills on a month calendar.</li>
+    <li><b>Keys</b>: <kbd>/</kbd> search, <kbd>1</kbd>–<kbd>9</kbd> tabs, <kbd>c</kbd> chat, <kbd>↑</kbd><kbd>↓</kbd> move through lines.</li>
+  </ul>
+</div>
+
+<!-- 1. TODAY -->
+<div class="figure">
+  <h2>Today, at a desk</h2>
+  <p class="cap"><b>Left</b>: the three gauges stacked and bigger, with "Can I afford…" under them. <b>Middle</b>: where it's gone with the donut and the rows side by side, then the last few days of payments. <b>Right</b>: tag yesterday, coming up and check-ins: the things that want an answer. The tabs and search sit in one top bar.</p>
+  <div class="mwin">
+    <div class="mnav"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+    <div class="mmain">
+      <div class="top"><span class="back">‹ Apps</span><b>Finance</b>
+        <div class="seg"><span class="on">Today</span><span>Overview</span><span>Spending</span><span>Bills</span><span>Plans</span><span>Patterns</span><span>Investments</span><span>Limits</span><span>Accounts</span><span>Settings</span></div>
+        <span class="sp"></span><div class="search">⌕ Search lines <kbd>/</kbd></div><span class="chatbtn">✦</span></div>
+      <div class="cols" style="grid-template-columns: 300px minmax(0,1fr) 300px;">
+        <div class="col">
+          <div class="h2"><span>Thursday 14:20</span><span class="muted">payday in 9 days</span></div>
+          <div class="g main"><div class="l"><span>Left today</span><span>usual by now £14</span></div><div class="v">£26</div><div class="of">of £38 · spent £12</div><div class="bar"><i style="width:32%;background:#338ced"></i><u style="left:37%"></u></div></div>
+          <div class="g"><div class="l"><span>Left this week</span><span>Mon–Sun</span></div><div class="v">£94</div><div class="of">of £180 · spent £86, usual £71 by now</div><div class="bar"><i style="width:48%;background:#338ced"></i><u style="left:40%"></u></div></div>
+          <div class="g tight"><div class="l"><span>Left to payday</span><span>9 days</span></div><div class="v">£312</div><div class="of">about £35 a day</div><div class="bar"><i style="width:71%;background:#f0a640"></i><u style="left:64%"></u></div></div>
+          <div class="afford"><span class="q">Can I afford…</span><span class="a">£10</span><span class="a">£25</span><span class="a">£50</span><span class="a">£…</span></div>
+          <div class="card" style="padding:11px 13px"><div class="after"><span class="muted">After £25</span><s>left</s><s>before</s><span>Today</span><b class="up">−£0</b><s>£26</s><span>This week</span><b>£69</b><s>£94</s><span>To payday</span><b>£287</b><s>£312</s></div></div>
+        </div>
+        <div class="col">
+          <div class="h2"><span>Where it's gone</span><span class="tg"><span>Today</span><span class="on">Week</span><span>Pay period</span></span></div>
+          <div class="card where">
+            <div class="donut" style="background:conic-gradient(#338ced 0 38%, #e76624 38% 63%, #00a888 63% 82%, #d28e05 82% 93%, #6b7689 93%)"><div class="c"><div>£86<small>this week</small></div></div></div>
+            <div>
+              <div class="cat"><i class="dot" style="background:#338ced"></i><span class="n">Groceries</span><span class="a">£33</span><div class="track"><i style="width:55%;background:#338ced"></i><u style="left:60%"></u></div><span class="vs">£4 under usual</span></div>
+              <div class="cat"><i class="dot" style="background:#e76624"></i><span class="n">Eating out</span><span class="a">£21</span><div class="track"><i style="width:70%;background:#e76624"></i><u style="left:45%"></u></div><span class="vs">£8 over usual</span></div>
+              <div class="cat"><i class="dot" style="background:#00a888"></i><span class="n">Transport</span><span class="a">£16</span><div class="track"><i style="width:40%;background:#00a888"></i><u style="left:42%"></u></div><span class="vs">about usual</span></div>
+              <div class="cat"><i class="dot" style="background:#d28e05"></i><span class="n">Shopping</span><span class="a">£10</span><div class="track"><i style="width:22%;background:#d28e05"></i><u style="left:50%"></u></div><span class="vs">£12 under usual</span></div>
+            </div>
+          </div>
+          <div class="h2"><span>Latest</span><span class="brass small">All of it ›</span></div>
+          <div class="card" style="padding:8px 14px">
+            <div class="line"><span class="logo" style="background:#2b6e3f">GG</span><span class="t"><b>Green Grocer</b><span>Groceries · 13:05</span></span><span class="a">−£6.40</span></div>
+            <div class="line"><span class="logo" style="background:#7a3b2e">CC</span><span class="t"><b>Corner Cafe</b><span>Eating out · 09:12</span></span><span class="a">−£5.60</span></div>
+            <div class="line"><span class="logo" style="background:#1f4f8a">RT</span><span class="t"><b>Railway Tickets</b><span>Transport · yesterday</span></span><span class="a">−£16.20</span></div>
+            <div class="line"><span class="logo" style="background:#5a3c8c">BK</span><span class="t"><b>Book Nook</b><span>Shopping · yesterday</span></span><span class="a">−£9.99</span></div>
+            <div class="line"><span class="logo" style="background:#8a6a1f">PM</span><span class="t"><b>Pantry Market</b><span>Groceries · Tue</span></span><span class="a">−£26.55</span></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card"><b style="font-size:14px">Tag yesterday?</b><div class="small muted" style="margin-top:3px">4 payments, £41, none tagged</div>
+            <div class="btns"><span class="btn">#work-lunch</span><span class="btn">#birthday</span><span class="btn">New tag…</span><span class="btn">Not now</span></div></div>
+          <div class="h2"><span>Coming up</span><span class="muted">next 7 days</span></div>
+          <div class="card" style="padding:8px 14px">
+            <div class="line"><span class="logo" style="background:#334">PH</span><span class="t"><b>Phone plan</b><span>Mon</span></span><span class="a">−£12.00</span></div>
+            <div class="line"><span class="logo" style="background:#334">GY</span><span class="t"><b>Gym</b><span>Wed</span></span><span class="a">−£24.99</span></div>
+            <div class="line"><span class="logo" style="background:#334">MU</span><span class="t"><b>Music streaming</b><span>Thu</span></span><span class="a">−£11.99</span></div>
+          </div>
+          <div class="card"><b style="font-size:14px">Was the £38 at Book Nook a present?</b><div class="btns"><span class="btn">Yes, a present</span><span class="btn">No</span><span class="btn">Skip</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 2. SPENDING -->
+<div class="figure">
+  <h2>Spending: a table with a detail pane</h2>
+  <p class="cap">Categories, tags and accounts move into a <b>filter rail</b> with counts and totals, so nothing is cut off. Clicking a line opens it in the <b>pane on the right</b> instead of a dialog; changes save as you go and <kbd>↓</kbd> moves to the next line, so working through "to check" is one keystroke a line. <b>Tick several lines</b> to set a category or tag on all of them at once.</p>
+  <div class="mwin">
+    <div class="mnav"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+    <div class="mmain">
+      <div class="top"><span class="back">‹ Apps</span><b>Finance</b>
+        <div class="seg"><span>Today</span><span>Overview</span><span class="on">Spending</span><span>Bills</span><span>Plans</span><span>Patterns</span><span>Investments</span><span>Limits</span><span>Accounts</span><span>Settings</span></div>
+        <span class="sp"></span><div class="search">⌕ coffee <kbd>/</kbd></div><span class="chatbtn">✦</span></div>
+      <div class="cols" style="grid-template-columns: 200px minmax(0,1fr) 300px;">
+        <div class="col rail">
+          <h4>Show</h4>
+          <div class="fi"><span></span><span>Everything</span><b>812</b></div>
+          <div class="fi on"><span class="dot" style="background:#f0a640"></span><span>To check</span><b>23</b></div>
+          <h4>Categories</h4>
+          <div class="fi"><span class="dot" style="background:#338ced"></span><span>Groceries</span><b>£412</b></div>
+          <div class="fi"><span class="dot" style="background:#e76624"></span><span>Eating out</span><b>£268</b></div>
+          <div class="fi"><span class="dot" style="background:#00a888"></span><span>Transport</span><b>£190</b></div>
+          <div class="fi"><span class="dot" style="background:#d28e05"></span><span>Shopping</span><b>£174</b></div>
+          <div class="fi"><span class="dot" style="background:#6b7689"></span><span>Nights out</span><b>£121</b></div>
+          <div class="fi"><span></span><span class="dim">7 more</span><b></b></div>
+          <h4>Tags</h4>
+          <div class="fi"><span></span><span>#work-lunch</span><b>14</b></div>
+          <div class="fi"><span></span><span>#birthday</span><b>6</b></div>
+          <div class="fi"><span></span><span>#holiday</span><b>31</b></div>
+          <h4>Account</h4>
+          <div class="fi on"><span></span><span>All accounts</span><b></b></div>
+          <div class="fi"><span></span><span>Current</span><b></b></div>
+          <div class="fi"><span></span><span>Credit card</span><b></b></div>
+        </div>
+        <div class="col">
+          <div class="tbl">
+            <div class="bulk"><span class="ck on" style="width:15px;height:15px;border-radius:4px;background:#338ced"></span><b>3 ticked</b><span class="muted">£19.85</span><span class="sp"></span><span class="btn">Set category</span><span class="btn">Add tag</span><span class="btn">Not spending</span></div>
+            <div class="tr hd"><span></span><span>Date</span><span></span><span>Shop</span><span>Category</span><span>Tags · note</span><span style="text-align:right">Amount</span></div>
+            <div class="tr day"><span>Wednesday 9 Dec</span><span class="num">−£31.85</span></div>
+            <div class="tr chk sel"><span class="ck on"></span><span class="dim">18:42</span><span class="logo" style="background:#555">?</span><span class="shop"><b>SQ *HARBOUR KIOSK</b></span><span class="cat2 q">To check</span><span class="dim">—</span><span class="amt">−£4.50</span></div>
+            <div class="tr chk"><span class="ck on"></span><span class="dim">13:10</span><span class="logo" style="background:#555">?</span><span class="shop"><b>SUMUP *M AND J</b></span><span class="cat2 q">To check</span><span class="dim">—</span><span class="amt">−£7.85</span></div>
+            <div class="tr chk"><span class="ck on"></span><span class="dim">08:55</span><span class="logo" style="background:#555">?</span><span class="shop"><b>ZETTLE *BEAN THERE</b></span><span class="cat2 q">To check</span><span class="dim">—</span><span class="amt">−£7.50</span></div>
+            <div class="tr"><span class="ck"></span><span class="dim">08:02</span><span class="logo" style="background:#1f4f8a">RT</span><span class="shop"><b>Railway Tickets</b></span><span class="cat2">Transport</span><span class="dim">#work</span><span class="amt">−£12.00</span></div>
+            <div class="tr day"><span>Tuesday 8 Dec</span><span class="num">−£48.29</span></div>
+            <div class="tr chk"><span class="ck"></span><span class="dim">22:31</span><span class="logo" style="background:#555">?</span><span class="shop"><b>PAYPAL *MARKETPL</b><span>PayPal</span></span><span class="cat2 q">To check</span><span class="dim">—</span><span class="amt">−£18.99</span></div>
+            <div class="tr"><span class="ck"></span><span class="dim">19:20</span><span class="logo" style="background:#7a3b2e">CC</span><span class="shop"><b>Corner Cafe</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£11.40</span></div>
+            <div class="tr"><span class="ck"></span><span class="dim">12:48</span><span class="logo" style="background:#8a6a1f">PM</span><span class="shop"><b>Pantry Market</b></span><span class="cat2">Groceries</span><span class="dim">—</span><span class="amt">−£17.90</span></div>
+            <div class="tr day"><span>Monday 7 Dec</span><span class="num">−£22.10</span></div>
+            <div class="tr"><span class="ck"></span><span class="dim">17:05</span><span class="logo" style="background:#5a3c8c">BK</span><span class="shop"><b>Book Nook</b></span><span class="cat2">Shopping</span><span class="dim">#birthday · a cookbook</span><span class="amt">−£22.10</span></div>
+          </div>
+        </div>
+        <div class="col detail">
+          <div class="card">
+            <div class="small dim">1 of 23 to check</div>
+            <b style="font-size:16px;display:block;margin-top:2px">SQ *HARBOUR KIOSK</b>
+            <div class="small muted">Wed 9 Dec 18:42 · Current · −£4.50</div>
+            <label>Category</label><div class="field">Eating out <span class="dim">· guessed from 3 like it</span></div>
+            <label>Tags</label><div class="field dim">#work-lunch #birthday</div>
+            <label>Shop's website</label><div class="field dim">for its logo</div>
+            <label>What was it?</label><div class="field dim">a few words</div>
+            <div class="btns"><span class="btn p">Save and next</span><span class="btn">Always put this shop here</span><span class="btn">Ask about it</span></div>
+            <div class="keys"><span><kbd>↓</kbd>next</span><span><kbd>c</kbd>category</span><span><kbd>t</kbd>tag</span><span><kbd>x</kbd>tick</span><span><kbd>Enter</kbd>save</span></div>
+          </div>
+          <div class="card small muted">Other lines at this shop: 2, both Eating out.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. CHAT DOCKED -->
+<div class="figure">
+  <h2>Chat docked beside the page</h2>
+  <p class="cap">On a wide screen the chat opens as a <b>panel at the side</b> and the page narrows to make room, so you can read the answer and the lines together. When an answer is about lines, they are <b>highlighted in the list</b> and the answer has a "Show these" button that filters to them. On a phone it stays the sheet it is now.</p>
+  <div class="mwin">
+    <div class="mnav"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+    <div class="mmain">
+      <div class="top"><span class="back">‹ Apps</span><b>Finance</b>
+        <div class="seg"><span>Today</span><span>Overview</span><span class="on">Spending</span><span>Bills</span><span>Plans</span><span>Patterns</span><span>…</span></div>
+        <span class="sp"></span><span class="chatbtn on">✦</span></div>
+      <div class="cols" style="grid-template-columns: minmax(0,1fr);">
+        <div class="col">
+          <div class="small muted" style="margin:0 2px 8px">Showing 5 lines from the chat · <span class="brass">Show everything</span></div>
+          <div class="tbl">
+            <div class="tr hd" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span>Date</span><span></span><span>Shop</span><span>Category</span><span>Tags</span><span style="text-align:right">Amount</span></div>
+            <div class="tr hl" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span class="dim">2 Dec</span><span class="logo" style="background:#7a3b2e">CC</span><span class="shop"><b>Corner Cafe</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£11.40</span></div>
+            <div class="tr hl" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span class="dim">25 Nov</span><span class="logo" style="background:#7a3b2e">CC</span><span class="shop"><b>Corner Cafe</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£9.80</span></div>
+            <div class="tr hl" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span class="dim">18 Nov</span><span class="logo" style="background:#2e5d7a">NS</span><span class="shop"><b>Noodle Spot</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£12.50</span></div>
+            <div class="tr hl" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span class="dim">11 Nov</span><span class="logo" style="background:#7a3b2e">CC</span><span class="shop"><b>Corner Cafe</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£10.20</span></div>
+            <div class="tr hl" style="grid-template-columns:64px 30px minmax(0,1.4fr) 120px minmax(0,1fr) 90px"><span class="dim">4 Nov</span><span class="logo" style="background:#2e5d7a">NS</span><span class="shop"><b>Noodle Spot</b></span><span class="cat2">Eating out</span><span class="dim">#work-lunch</span><span class="amt">−£11.95</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dock">
+      <div class="hd"><span>Ask Finance</span><span class="dim">✕</span></div>
+      <div class="small dim" style="margin-top:2px">Your own figures, not advice.</div>
+      <div class="msgs">
+        <div class="me">How much do Wednesday lunches cost me?</div>
+        <div class="bot">Five Wednesday lunches since November, all tagged #work-lunch:
+          <div class="ans"><span>Total</span><b>£55.85</b><span>Average</span><b>£11.17</b><span>Most at</span><b>Corner Cafe, 3</b></div>
+          They're highlighted in the list.
+          <div class="btns"><span class="btn p">Show these 5</span><span class="btn">Make it a rule</span></div>
+        </div>
+      </div>
+      <div class="btns" style="margin-top:0"><span class="btn">Help me label</span><span class="btn">Where could I cut back?</span><span class="btn">How am I doing?</span></div>
+      <div class="input">Ask, tell it about a day, or a plan… <span style="margin-left:auto" class="brass">🎙</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. OVERVIEW + BILLS -->
+<div class="figure">
+  <h2>Overview and Bills using the width</h2>
+  <p class="cap"><b>Overview</b>: the chart full width, every account in a grid (no sideways scrolling), categories in two columns. <b>Bills</b>: a month calendar next to the list, so you can see the bills bunched before payday at a glance; payday is the green day.</p>
+  <div class="mwin">
+    <div class="mnav"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+    <div class="mmain">
+      <div class="top"><span class="back">‹ Apps</span><b>Finance</b>
+        <div class="seg"><span>Today</span><span class="on">Overview</span><span>Spending</span><span>Bills</span><span>…</span></div>
+        <span class="sp"></span><div class="search">⌕ Search lines <kbd>/</kbd></div><span class="chatbtn">✦</span></div>
+      <div class="cols" style="grid-template-columns: minmax(0,1fr) minmax(0,1fr);">
+        <div class="col">
+          <div class="card"><div class="small muted">Left to spend until payday (Fri 18 Dec), after saving</div>
+            <div style="font-size:34px;font-weight:680">£312.40</div>
+            <svg viewBox="0 0 520 120" style="width:100%;height:120px;margin-top:6px"><line x1="0" y1="34" x2="520" y2="34" stroke="#f46a5c" stroke-dasharray="4 4" opacity=".6"/><polyline fill="none" stroke="#f0b840" stroke-width="2" points="0,112 40,104 80,99 120,92 160,85 200,78 240,70 280,66 320,60 360,58 400,55"/><circle cx="400" cy="55" r="4" fill="#f0b840"/></svg>
+            <div class="small dim" style="display:flex;justify-content:space-between"><span>Mon 18 Nov</span><span>pay after saving £1,850</span><span>Fri 18 Dec</span></div></div>
+          <div class="h2"><span>Accounts</span><span class="muted">Net £2,140</span></div>
+          <div class="acgrid">
+            <div class="ac"><div class="n">Current</div><div class="v">£842</div><div class="s">Live</div></div>
+            <div class="ac"><div class="n">Bills pot</div><div class="v">£310</div><div class="s">Live</div></div>
+            <div class="ac"><div class="n">Savings</div><div class="v">£1,600</div><div class="s">Up to yesterday</div></div>
+            <div class="ac"><div class="n">Credit card</div><div class="v">−£612</div><div class="s">Up to Mon</div></div>
+            <div class="ac"><div class="n">Euro</div><div class="v">€40</div><div class="s">≈ £34</div></div>
+            <div class="ac"><div class="n">Cash</div><div class="v">£25</div><div class="s">Manual</div></div>
+          </div>
+          <div class="h2"><span>This pay period</span></div>
+          <div class="card" style="display:grid;grid-template-columns:1fr 1fr;gap:0 18px">
+            <div class="cat"><i class="dot" style="background:#338ced"></i><span class="n">Groceries</span><span class="a">£412</span></div>
+            <div class="cat" style="border-top:0;padding-top:0"><i class="dot" style="background:#e76624"></i><span class="n">Eating out</span><span class="a">£268</span></div>
+            <div class="cat"><i class="dot" style="background:#00a888"></i><span class="n">Transport</span><span class="a">£190</span></div>
+            <div class="cat"><i class="dot" style="background:#d28e05"></i><span class="n">Shopping</span><span class="a">£174</span></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="h2"><span>Bills in December</span><span class="tg"><span>List</span><span class="on">Calendar</span></span></div>
+          <div class="cal">
+            <span class="dh">Mon</span><span class="dh">Tue</span><span class="dh">Wed</span><span class="dh">Thu</span><span class="dh">Fri</span><span class="dh">Sat</span><span class="dh">Sun</span>
+            <div class="d x">30</div><div class="d">1<span class="b">Rent £650</span></div><div class="d">2</div><div class="d">3<span class="b">Council tax £118</span></div><div class="d">4</div><div class="d">5</div><div class="d">6</div>
+            <div class="d">7<span class="b">Phone £12</span></div><div class="d">8</div><div class="d">9<span class="b">Gym £24.99</span></div><div class="d today">10<span class="b">Music £11.99</span></div><div class="d">11</div><div class="d">12</div><div class="d">13</div>
+            <div class="d">14<span class="b">Energy £64</span></div><div class="d">15<span class="b">Broadband £30</span><span class="b">Water £28</span></div><div class="d">16<span class="b">Insurance £19</span></div><div class="d">17</div><div class="d pay">18<span class="b in">Pay day</span></div><div class="d">19</div><div class="d">20</div>
+            <div class="d">21</div><div class="d">22<span class="b">Video £8.99</span></div><div class="d">23</div><div class="d">24</div><div class="d">25</div><div class="d">26</div><div class="d">27<span class="b">Cloud £2.99</span></div>
+            <div class="d">28</div><div class="d">29</div><div class="d">30</div><div class="d">31</div><div class="d x">1</div><div class="d x">2</div><div class="d x">3</div>
+          </div>
+          <div class="note">Still to go before payday: <b>£177.99</b> in 6 bills. Click a day for its bills and the manage link.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body></html>
