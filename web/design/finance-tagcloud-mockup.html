@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance tag cloud (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. All tags and figures are invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 32px 28px 60px; }
+  .intro { max-width: 1100px; margin: 0 auto 24px; color: var(--mist); font-size: 14.5px; line-height: 1.55; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 8px; } .intro b { color: var(--foam); }
+  .z-row { display: flex; gap: 36px; justify-content: center; flex-wrap: wrap; align-items: flex-start; }
+  .z-fig { width: 390px; } .z-fig.z-wide { width: 640px; }
+  .z-fig .z-cap { color: var(--mist); font-size: 13.5px; line-height: 1.45; margin-top: 12px; } .z-fig .z-cap b { color: var(--foam); }
+  .z-frame { border: 1px solid var(--rail); border-radius: 26px; padding: 16px; background: var(--sea); }
+  .z-h { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 10px; }
+  .z-h b { font-size: 15px; } .z-h span { font-size: 12.5px; color: var(--mist); }
+  .z-tg { display: inline-flex; gap: 2px; padding: 2px; background: var(--hull); border: 1px solid var(--rail); border-radius: 9px; }
+  .z-tg i { font-style: normal; font-size: 12px; padding: 3px 9px; border-radius: 7px; color: var(--mist); }
+  .z-tg i.z-on { background: var(--foam); color: #0B1424; font-weight: 600; }
+  .z-cloud { background: var(--hull); border: 1px solid var(--rail); border-radius: 18px; padding: 14px 12px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: center; }
+  .z-cl { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; justify-content: center; padding: 8px 10px; border-radius: 14px; background: rgba(255,255,255,.025); }
+  .z-t { font-weight: 650; letter-spacing: -.01em; line-height: 1.1; white-space: nowrap; cursor: pointer; }
+  .z-t small { font-size: 11px; font-weight: 500; color: var(--dim); margin-left: 3px; letter-spacing: 0; }
+  .z-c1 { color: #6fb2f5; } .z-c2 { color: #f08a52; } .z-c3 { color: #3fcba9; } .z-c4 { color: #e3ad3a; } .z-c5 { color: #aab3c2; }
+  .z-sel { outline: 2px solid var(--brass); outline-offset: 3px; border-radius: 6px; }
+  .z-note { font-size: 12.5px; color: var(--mist); margin-top: 10px; line-height: 1.45; }
+  .z-tip { margin-top: 10px; background: var(--hull); border: 1px solid rgba(240,184,64,.45); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+  .z-tip .z-r { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-top: 6px; font-size: 12.5px; }
+  .z-tip .z-r b { text-align: right; font-variant-numeric: tabular-nums; }
+</style></head><body>
+<div class="intro">
+  <h1>Your tags as a cloud</h1>
+  Each tag is <b>sized by what it cost</b> (or by how many lines have it, with a switch). Tags that turn up on the same payments are
+  <b>kept together</b> in one cluster, so a trip's tags, or a hobby's, read as one group. Click a tag to see its total and open its lines in
+  Spending. Clusters are found from the lines themselves: two tags are grouped when they share enough payments.
+</div>
+<div class="z-row">
+  <div class="z-fig">
+    <div class="z-frame">
+      <div class="z-h"><b>Your tags</b><span class="z-tg"><i class="z-on">£ spent</i><i>Lines</i></span></div>
+      <div class="z-cloud">
+        <div class="z-cl"><span class="z-t z-c1" style="font-size:30px">#holiday</span><span class="z-t z-c1" style="font-size:20px">#lisbon</span><span class="z-t z-c1" style="font-size:15px">#flights</span><span class="z-t z-c1" style="font-size:13px">#with-alex</span></div>
+        <div class="z-cl"><span class="z-t z-c2 z-sel" style="font-size:26px">#climbing</span><span class="z-t z-c2" style="font-size:16px">#gear</span><span class="z-t z-c2" style="font-size:13px">#comp</span></div>
+        <div class="z-cl"><span class="z-t z-c3" style="font-size:22px">#work-lunch</span><span class="z-t z-c3" style="font-size:13px">#team</span></div>
+        <div class="z-cl"><span class="z-t z-c4" style="font-size:19px">#birthday</span><span class="z-t z-c4" style="font-size:15px">#gift</span><span class="z-t z-c4" style="font-size:12px">#cake</span></div>
+        <div class="z-cl"><span class="z-t z-c5" style="font-size:16px">#pub</span><span class="z-t z-c5" style="font-size:14px">#quiz</span></div>
+        <span class="z-t z-c5" style="font-size:13px">#car</span><span class="z-t z-c5" style="font-size:12px">#books</span>
+      </div>
+      <div class="z-tip"><b>#climbing</b> · £486 on 31 lines since March
+        <div class="z-r"><span>Goes with</span><b>#gear 9 · #comp 4</b><span>Most at</span><b>Boulder Barn, 18</b></div>
+        <div style="margin-top:8px" class="brass small">See its lines ›</div></div>
+    </div>
+    <p class="z-cap"><b>On a phone</b>: a card on Patterns. Colour only marks the cluster; the size carries the amount, and the selected tag's figures are spelled out.</p>
+  </div>
+  <div class="z-fig z-wide">
+    <div class="z-frame" style="border-radius:16px">
+      <div class="z-h"><b>Spending · Tags</b><span class="muted small">this pay period · this year · all time</span></div>
+      <div class="z-cloud" style="padding:18px 16px; gap: 10px 14px">
+        <div class="z-cl"><span class="z-t z-c1" style="font-size:38px">#holiday</span><span class="z-t z-c1" style="font-size:24px">#lisbon</span><span class="z-t z-c1" style="font-size:18px">#flights</span><span class="z-t z-c1" style="font-size:14px">#with-alex</span><span class="z-t z-c1" style="font-size:13px">#museum</span></div>
+        <div class="z-cl"><span class="z-t z-c2" style="font-size:32px">#climbing</span><span class="z-t z-c2" style="font-size:19px">#gear</span><span class="z-t z-c2" style="font-size:14px">#comp</span></div>
+        <div class="z-cl"><span class="z-t z-c3" style="font-size:27px">#work-lunch</span><span class="z-t z-c3" style="font-size:14px">#team</span></div>
+        <div class="z-cl"><span class="z-t z-c4" style="font-size:23px">#birthday</span><span class="z-t z-c4" style="font-size:18px">#gift</span><span class="z-t z-c4" style="font-size:13px">#cake</span></div>
+        <div class="z-cl"><span class="z-t z-c5" style="font-size:19px">#pub</span><span class="z-t z-c5" style="font-size:16px">#quiz</span><span class="z-t z-c5" style="font-size:13px">#darts</span></div>
+        <span class="z-t z-c5" style="font-size:15px">#car</span><span class="z-t z-c5" style="font-size:13px">#books</span><span class="z-t z-c5" style="font-size:12px">#plants</span>
+      </div>
+      <p class="z-note">Hover a tag for its total; click it to filter the table below to its lines (the same as picking it in the filter rail).</p>
+    </div>
+    <p class="z-cap"><b>On a wide screen</b>: a "Tags" view above the Spending table, with a span switch (this pay period, this year, all time).</p>
+  </div>
+</div>
+</body></html>

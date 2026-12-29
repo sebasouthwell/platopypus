@@ -1390,6 +1390,17 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.45.0**: **Finance on a wide screen.** The phone layout is unchanged; from about 760px of page width:
+  Today is three columns (the numbers to decide with, where it has gone and the latest payments, then tag yesterday,
+  coming up and check-ins). Spending is a table with a filter rail (categories with this pay period's totals, tags
+  with counts, accounts), the open line in a pane beside it instead of a dialog ("Save and next"), and tick boxes to
+  set a category or add a tag on several lines at once; keys ↓/↑ (j/k), x tick, c category, t tags, Enter save.
+  The chat docks beside the page instead of covering it, and an answer about particular lines can show them
+  ("Show these lines", and they are highlighted in the table): `chat_reply` takes optional line ids, and
+  `GET /api/finance/tx?chat=<message id>` lists just those. Overview puts accounts (in a grid) and categories (two
+  columns) beside what is left; Bills shows the month's calendar beside the upcoming list. Keys anywhere in Finance:
+  / search, 1–9 and 0 the tabs, a the chat. A tab that finishes loading after another was opened no longer draws
+  over it.
 - **2.44.6**: Overview's "This pay period" list lays out again: Today's category rows had reused its style names, so
   the icons sat on top of the category names. Design mockup for Finance on a wide screen.
 - **2.44.5**: "Tag yesterday?" leaves out pay-later instalments, saving, investing and fees (nothing to tag there).

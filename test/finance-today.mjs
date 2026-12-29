@@ -233,6 +233,19 @@ if (ylines.length) {
 } else check('yesterday has lines in this test', false, 'no lines');
 check('a bad day or an empty tag is refused', (() => { try { F.tagDay('yesterday', 'x'); return false; } catch (e) { return e.status === 400; } })() && (() => { try { F.tagDay(yd, ''); return false; } catch (e) { return e.status === 400; } })());
 
+// 2.44.7: a chat answer names the lines it is about, and the list can show just those.
+{
+    const kit = await import(`${L}/kit/tools.js`); const Ag = await import(`${L}/finance/agent.js`);
+    const sh = { name: 'fin-chat-t', cwd: F.ROOT };
+    const two = F.transactions({ q: 'tesco' }).items.slice(0, 2).map(x => x.id);
+    let ok = true; try { await kit.call('finance', 'chat_reply', sh, { text: 'Two Tesco shops.', lines: [...two, 'tdeadbeef', 'not-an-id', two[0]] }); } catch (e) { ok = e.message; }
+    const m = [...Ag.chat().messages].reverse().find(x => x.role === 'agent');
+    check('a chat answer keeps only real line ids, once each', ok === true && JSON.stringify(m?.lines) === JSON.stringify(two), `${ok} ${JSON.stringify(m?.lines)}`);
+    const shown = F.transactions({ chat: m?.id });
+    check('the list shows just the lines the answer was about', shown.total === 2 && shown.items.every(x => two.includes(x.id)), JSON.stringify(shown.items.map(x => x.id)));
+    check('an unknown answer id shows nothing; a malformed one is ignored', F.transactions({ chat: 'm00000000' }).total === 0 && F.transactions({ chat: "x' OR 1=1" }).total > 2);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

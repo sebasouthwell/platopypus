@@ -104,6 +104,8 @@ const CHAT = () => A('chat.json');
 export function chat() { return readJson(CHAT(), { messages: [] }); }
 const saveChat = c => { c.messages = c.messages.slice(-200); writeJson(CHAT(), c); };
 export function say(role, text, extra = {}) { const c = chat(); const m = { id: `m${crypto.randomBytes(4).toString('hex')}`, role, text: String(text || '').slice(0, 4000), at: Date.now(), ...extra }; c.messages.push(m); saveChat(c); return m; }
+// The lines an answer was about (the agent names them in chat_reply), for the list to show.
+export function chatLines(mid) { const m = chat().messages.find(x => x.id === mid); return Array.isArray(m?.lines) ? m.lines : []; }
 export function clearChat() { saveChat({ messages: [] }); return { ok: true }; }
 export function cardDone(mid, status) { const c = chat(); const m = c.messages.find(x => x.id === mid); if (!m?.plan) throw httpError(404, 'No such plan card.'); m.planStatus = status; saveChat(c); return m; }
 export const history = (n = 12) => chat().messages.slice(-n).map(m => `${m.role === 'me' ? 'Person' : m.role === 'agent' ? 'You' : 'Note'}: ${m.text}${m.plan ? ` [plan card: ${m.plan.name}, ${m.planStatus || 'not confirmed yet'}]` : ''}`).join('\n');
