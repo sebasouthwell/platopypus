@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 let db = null; let dbFile = null;
 
 const SCHEMA = `
@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS receipts (
   id TEXT PRIMARY KEY, tx TEXT, merchant TEXT NOT NULL, day TEXT NOT NULL, total INTEGER NOT NULL, items TEXT, ref TEXT,
   source TEXT NOT NULL DEFAULT 'email', created INTEGER NOT NULL, UNIQUE (merchant, ref));
 CREATE INDEX IF NOT EXISTS receipts_tx ON receipts (tx);
+-- 9: a line split across categories by its receipt's items: its parts (amount_home each, same sign as the line, summing
+-- to it). tx_cat is what category totals read: a line with parts counts once per part, any other line as itself.
+CREATE TABLE IF NOT EXISTS tx_parts (tx TEXT NOT NULL, category TEXT NOT NULL, amount_home INTEGER NOT NULL, PRIMARY KEY (tx, category));
+CREATE VIEW IF NOT EXISTS tx_cat AS
+  SELECT id, booked, time, merchant, kind, amount, amount_home, category FROM tx WHERE id NOT IN (SELECT tx FROM tx_parts)
+  UNION ALL
+  SELECT t.id, t.booked, t.time, t.merchant, t.kind, CASE WHEN t.amount_home = 0 THEN 0 ELSE t.amount * p.amount_home / t.amount_home END, p.amount_home, p.category FROM tx_parts p JOIN tx t ON t.id = p.tx;
 CREATE TABLE IF NOT EXISTS holdings (
   id TEXT PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NULL, name TEXT NOT NULL, ticker TEXT, kind TEXT NOT NULL,
   quantity REAL, value INTEGER NOT NULL, cost INTEGER, currency TEXT NOT NULL, wrapper TEXT NOT NULL DEFAULT 'none',
@@ -84,6 +91,8 @@ export async function open(file) {
     for (const [c, t] of [['unit_price', 'REAL'], ['price_day', 'TEXT'], ['price_src', 'TEXT']]) if (!all('PRAGMA table_info(holdings)').some(x => x.name === c)) db.exec(`ALTER TABLE holdings ADD COLUMN ${c} ${t}`);
     // 6: a line can carry a tidy description and its items (written from the person's own few words about it).
     for (const [c, t] of [['label', 'TEXT'], ['items', 'TEXT']]) if (!all('PRAGMA table_info(tx)').some(x => x.name === c)) db.exec(`ALTER TABLE tx ADD COLUMN ${c} ${t}`);
+    // 9: receipts can be a photo the person added to a line: its file, whether it has been read yet, and a note.
+    for (const [c, t] of [['file', 'TEXT'], ['status', 'TEXT'], ['note', 'TEXT']]) if (!all('PRAGMA table_info(receipts)').some(x => x.name === c)) db.exec(`ALTER TABLE receipts ADD COLUMN ${c} ${t}`);
     const v = Number(get('SELECT v FROM meta WHERE k = ?', 'schema')?.v || 0);
     if (v < SCHEMA_VERSION) run('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'schema', String(SCHEMA_VERSION));
     for (const f of [file + '-wal', file + '-shm']) { try { if (fs.existsSync(f)) fs.chmodSync(f, 0o600); } catch { /* windows */ } }

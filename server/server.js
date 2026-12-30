@@ -986,6 +986,11 @@ async function handle(req, res) {
             if (rest === 'tx' && method === 'GET') return send(res, 200, finance.transactions({ ...q, toCheck: q.toCheck === '1' }));
             if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})$/)) && method === 'GET') return send(res, 200, finance.transaction(fm[1]));
             if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/(category|tags|note)$/)) && method === 'POST') { const b = await body(); return send(res, 200, fm[2] === 'category' ? finance.setCategory(fm[1], b) : fm[2] === 'tags' ? finance.setTags(fm[1], b.tags) : finance.setNote(fm[1], b.note)); }
+            // Receipt photos: added to a line as base64 in JSON (the phone shrinks them first), read by the receipt reader.
+            if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/receipt$/)) && method === 'POST') return send(res, 200, await finance.addReceiptPhoto(fm[1], await body(5 * 1024 * 1024)));
+            if ((fm = rest.match(/^tx\/(t[0-9a-f]{8})\/split$/)) && method === 'POST') return send(res, 200, finance.splitLine(fm[1], (await body()).on === true));
+            if ((fm = rest.match(/^receipts\/(r[0-9a-f]{8})\/photo$/)) && method === 'GET') { const ph = finance.receiptPhoto(fm[1]); res.writeHead(200, { 'Content-Type': ph.type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }); return res.end(fs.readFileSync(ph.file)); }
+            if ((fm = rest.match(/^receipts\/([er][0-9a-f]{8})\/(read|delete|items)$/)) && method === 'POST') { const b = await body(); return send(res, 200, fm[2] === 'read' ? await finance.rereadReceipt(fm[1]) : fm[2] === 'delete' ? finance.removeReceipt(fm[1]) : finance.setReceiptItems(fm[1], b)); }
             if (rest === 'check' && method === 'GET') return send(res, 200, { merchants: finance.toCheck(Number(q.limit) || 50), count: finance.toCheckCount() });
             if ((fm = rest.match(/^day\/(\d{4}-\d{2}-\d{2})\/tag$/)) && method === 'POST') { const b = await body(); return send(res, 200, finance.tagDay(fm[1], String(b.tag || ''), { night: !!b.night })); }
             if (rest === 'merchant/site' && method === 'POST') { const b = await body(); return send(res, 200, finance.setShopSite(String(b.merchant || ''), String(b.site ?? ''))); }

@@ -88,7 +88,7 @@ check('the first prompt goes to tmux once (a second copy made long prompts too l
 const order = put(2, '10:00', 3299, 'AMAZON.CO.UK*AB12CD');
 r = await tool('save_receipt', { merchant: 'Amazon', date: ymd(ago(3)), total: 3299, items: ['Board game', 'Gift wrap'], ref: '204-1' });
 check('an order email is matched to its card payment', /matched/.test(r.text), r.text);
-check('the payment shows what was bought', F.transaction(order).receipt?.items.join(',') === 'Board game,Gift wrap');
+check('the payment shows what was bought', F.transaction(order).receipt?.items.map(i => i.name).join(',') === 'Board game,Gift wrap');
 r = await tool('save_receipt', { merchant: 'Amazon', date: ymd(ago(3)), total: 3299, items: ['Board game'], ref: '204-1' });
 check('the same order twice is ignored', /Already/.test(r.text));
 const yr = new Date().getUTCFullYear();

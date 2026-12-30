@@ -22,6 +22,8 @@ export async function call(name, tool, shell, args = {}, by = 'agent') {
     const t = app.tools.find(x => x.name === tool && (!ok || ok.has(x.name))); if (!t) throw httpError(ok && app.tools.some(x => x.name === tool) ? 403 : 404, ok ? `This job cannot use ${tool}. Its tools: ${[...ok].join(', ')}.` : `No tool ${tool}. Tools: ${app.tools.map(x => x.name).join(', ')}.`);
     for (const req of t.inputSchema?.required || []) if (args[req] === undefined || args[req] === null || args[req] === '') throw httpError(400, `${tool} needs ${req}.`);
     const out = await t.run(ctx, args, by);
+    // A tool can show the agent a picture (e.g. a receipt photo): { text, image: { data (base64), mimeType } }.
+    if (out && typeof out === 'object' && out.image?.data && /^image\/(jpeg|png|webp|gif)$/.test(out.image.mimeType || '')) return { text: String(out.text || ''), image: { data: String(out.image.data), mimeType: out.image.mimeType } };
     return typeof out === 'string' ? { text: out } : { text: JSON.stringify(out, null, 1), data: out };
 }
 // Small helpers for writing tool schemas.

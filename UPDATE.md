@@ -1390,6 +1390,30 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.48.0**: **Finance: receipt photos on any line, read into items with prices, and lines split by category.**
+  A line's panel (the phone dialog and the wide pane) has a Receipt section: take a photo or choose one (on a wide
+  screen, drop it on the pane). The page shrinks it to 2000px at most and re-encodes it as a JPEG before sending, which
+  drops its location and other photo data; the box takes only JPEG, PNG or WebP (checked by their bytes, 3.5 MB at
+  most) and keeps it in `Finance/.platopypus/receipts/` (0600), one photo per line (a new one replaces the old).
+  **The receipt reader** (job `receipts`, shells `fin-rcpt-*`) is a new locked-down agent: no web, no built-in tools,
+  and only `receipts_to_read` (the waiting photos and their lines' shop, date and amount), `receipt_photo` (shows it
+  the photo), `categories`, `save_receipt_items`, `job_progress` and `job_done`. It starts when a photo is added and
+  checks for more before it stops; a stopped run carries on later like the other resumable jobs. Agent tools can now
+  return a picture: `{ text, image: { data, mimeType } }` from `kit/tools.js`, relayed by `plato-mcp` as MCP image
+  content (any other caller sees the text). Items are `{ name, qty, price, category }` (price in pence for the row,
+  negative for a discount); order-email receipts keep plain names, and `receipt.items` now always comes back as
+  objects with a `name`. The panel lists the items, checks the receipt's total against the line ("matches", or how
+  much more or less than you paid), shows the items' categories as a bar, and lets you edit the items, read it again,
+  replace or remove it. **Count each part in its own category** splits a line out of money by its items: each
+  category's share of the items, scaled to what was paid (so a discount or tip is shared out), to the penny. Category
+  totals (overview, breakdowns, limits and forecasts, the essentials figure) read the new `tx_cat` view, where a split
+  line counts once per part; filtering Spending by a category lists split lines in it and counts only their part.
+  Search finds lines by receipt items. The chat gets an `items` tool (item names or a category, dates: each item with
+  its price, the totals, and how many lines at the same shops have no receipt). Lines with a receipt carry a small
+  receipt mark. The "was it a present?" question is asked only of order emails. Ledger schema 9 (a `tx_parts` table, a
+  `tx_cat` view, and `file`, `status`, `note` on receipts), added in place. Routes: `POST /api/finance/tx/:id/receipt`
+  (`{ data }` base64), `POST /api/finance/tx/:id/split` (`{ on }`), `GET /api/finance/receipts/:id/photo`, `POST
+  /api/finance/receipts/:id/read|delete|items`.
 - **2.47.0**: **Finance: tags over time, saved views, and a tags dropdown.** The tag card (Patterns on a phone,
   above wide Spending) has Cloud / Over time. Over time draws spending (or number of lines) per month or week, the last
   12, as lines: "All tags" starts with every tag (untick to hide one; All / None), and **saved views** keep a named set

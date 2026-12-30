@@ -302,6 +302,52 @@ check('a bad day or an empty tag is refused', (() => { try { F.tagDay('yesterday
     check('a view can be deleted (its tags stay)', F.tagViews().views.length === 0 && F.tagTrend({}).series.some(x => x.name === '#zz-beach'));
 }
 
+// ---- receipt photos: stored, read by the receipt reader, items with prices, split by category ----
+{
+    const bad = async f => { try { await f(); return null; } catch (e) { return e.status; } };
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]).toString('base64');
+    const line = tx('tesco stores'); const rd = { cwd: root, name: 'fin-rcpt-1' };
+    check('only a real image is taken as a receipt photo', await bad(() => F.addReceiptPhoto(line.id, { data: Buffer.from('<svg/>').toString('base64') })) === 415 && await bad(() => F.addReceiptPhoto(line.id, { data: '' })) === 400);
+    let t1 = await F.addReceiptPhoto(line.id, { data: jpeg });
+    const ph = F.receiptPhoto(t1.receipt.id);
+    check('a photo is kept for the line, waiting to be read', t1.receipt.photo && t1.receipt.status === 'reading' && fs.existsSync(ph.file) && ph.type === 'image/jpeg' && (fs.statSync(ph.file).mode & 0o077) === 0, JSON.stringify(t1.receipt));
+    const fl = A.lockedFlags('fin-rcpt-1');
+    check('the receipt reader gets no web, no built-in tools and only its own finance tools', fl.includes("--tools ''") && fl.includes('--strict-mcp-config') && fl.includes('mcp__finance__save_receipt_items') && !fl.includes('mcp__finance__search') && !fl.includes('WebSearch'));
+    const waiting = (await kit.call('finance', 'receipts_to_read', rd, {})).text;
+    const shown = await kit.call('finance', 'receipt_photo', rd, { id: t1.receipt.id });
+    check('the reader is told which line each photo is for, and is shown the photo itself', waiting.includes(t1.receipt.id) && waiting.includes('£12.40') && shown.image?.mimeType === 'image/jpeg' && shown.image.data === jpeg, waiting);
+    check('the reader cannot search the ledger', await kit.call('finance', 'search', rd, { q: 'a' }).then(() => 'ran', e => e.status) === 403);
+    const items = [{ name: 'Bread', price: 250, category: 'groceries' }, { name: 'Milk', qty: 2, price: 140, category: 'groceries' }, { name: 'Shampoo', price: 450, category: 'personal' }, { name: 'Razor', price: 440, category: 'personal' }, { name: 'Multibuy saving', price: -40 }];
+    await kit.call('finance', 'save_receipt_items', rd, { id: t1.receipt.id, items, total: 1240 });
+    t1 = F.transaction(line.id);
+    check('the items are saved with prices, and the receipt is read', t1.receipt.status === 'read' && t1.receipt.items.length === 5 && t1.receipt.items[1].qty === 2 && t1.receipt.total === 1240 && !t1.receipt.items[4].category, JSON.stringify(t1.receipt));
+    check('a read receipt is not read again', await kit.call('finance', 'save_receipt_items', rd, { id: t1.receipt.id, items }).then(() => 'ran', e => e.status) === 404 && (await kit.call('finance', 'receipts_to_read', rd, {})).text === 'None waiting.');
+    check('search finds the line by its items', F.transactions({ q: 'shampoo' }).items.some(x => x.id === line.id));
+    const cat = (o, c) => o.categories.find(x => x.category === c)?.spent || 0;
+    const o0 = F.overview();
+    t1 = F.splitLine(line.id, true);
+    const o1 = F.overview(); const part = c => t1.parts.find(p => p.category === c)?.amount;
+    check('a split shares the line out by its items (a discount with no category goes in the line\'s own)', part('groceries') === -350 && part('personal') === -890, JSON.stringify(t1.parts));
+    check('…and the category totals follow it, the total spent unchanged', cat(o1, 'groceries') === cat(o0, 'groceries') - 890 && cat(o1, 'personal') === cat(o0, 'personal') + 890 && o1.spent === o0.spent, JSON.stringify([cat(o0, 'groceries'), cat(o1, 'groceries'), cat(o0, 'personal'), cat(o1, 'personal')]));
+    const pc = F.transactions({ category: 'personal' });
+    check('a category\'s lines include a split line, counting only its part', pc.items.some(x => x.id === line.id) && pc.spent === -890, JSON.stringify([pc.total, pc.spent]));
+    F.setReceiptItems(t1.receipt.id, { items: items.map(x => x.name === 'Razor' ? { ...x, category: 'groceries' } : x), total: 1240 });
+    check('changing the items works the split out again', F.transaction(line.id).parts.find(p => p.category === 'personal')?.amount === -450);
+    const it = (await kit.call('finance', 'items', { cwd: root, name: 'fin-chat-1' }, { q: 'shampoo' })).text;
+    check('the chat can look up items with their prices', it.includes('Shampoo £4.50') && it.includes(line.id), it);
+    F.splitLine(line.id, false);
+    check('a split can be undone', !F.transaction(line.id).parts.length && cat(F.overview(), 'groceries') === cat(o0, 'groceries'));
+    const one = tx('caffe nero'); let t2 = await F.addReceiptPhoto(one.id, { data: jpeg });
+    check('a line whose items are all in one category cannot be split', await bad(() => F.splitLine(line.id, true)) === null && await bad(() => F.splitLine(one.id, true)) === 400);
+    await kit.call('finance', 'save_receipt_items', rd, { id: t2.receipt.id, unreadable: true, note: 'Too blurry' });
+    t2 = F.transaction(one.id);
+    check('a photo that cannot be read says why', t2.receipt.status === 'failed' && t2.receipt.note === 'Too blurry');
+    t2 = await F.rereadReceipt(t2.receipt.id);
+    check('it can be read again', t2.receipt.status === 'reading');
+    const file = F.receiptPhoto(t1.receipt.id).file; F.removeReceipt(t1.receipt.id);
+    check('removing a receipt deletes its photo and any split', !fs.existsSync(file) && !F.transaction(line.id).receipt && !F.transaction(line.id).parts.length);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance receipt photos (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  /* Mockup frame only. Every shop, item and figure is invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 32px 28px 60px; }
+  .intro { max-width: 1100px; margin: 0 auto 24px; color: var(--mist); font-size: 14.5px; line-height: 1.55; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 8px; } .intro b { color: var(--foam); }
+  .z-row { display: flex; gap: 32px; justify-content: center; flex-wrap: wrap; align-items: flex-start; margin-bottom: 40px; }
+  .z-fig { width: 360px; } .z-fig.z-wide { width: 760px; }
+  .z-cap { color: var(--mist); font-size: 13.5px; line-height: 1.45; margin-top: 12px; } .z-cap b { color: var(--foam); }
+  .z-frame { border: 1px solid var(--rail); border-radius: 26px; padding: 16px; background: var(--sea); }
+  .z-sheet { background: var(--hull); border: 1px solid var(--rail); border-radius: 18px; padding: 16px 14px; }
+  .z-sheet h2 { font-size: 18px; margin: 0 0 4px; }
+  .z-meta { color: var(--mist); font-size: 12.5px; margin-bottom: 12px; }
+  .z-lab { font-size: 11px; letter-spacing: .04em; color: var(--dim); margin: 12px 2px 6px; }
+  .z-field { background: var(--sea-2); border: 1px solid var(--rail); border-radius: 10px; padding: 8px 10px; font-size: 14px; color: var(--foam); }
+  .z-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .z-btn { display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--rail); background: var(--sea-2); color: var(--foam); border-radius: 11px; padding: 10px; font-size: 13.5px; }
+  .z-btn svg { width: 16px; height: 16px; }
+  .z-btn.z-p { background: var(--foam); color: #0B1424; font-weight: 600; border-color: var(--foam); }
+  .z-note { color: var(--dim); font-size: 12px; margin: 7px 2px 0; line-height: 1.4; }
+  .z-rc { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: center; background: var(--sea-2); border: 1px solid var(--rail); border-radius: 12px; padding: 8px; }
+  .z-thumb { width: 54px; height: 70px; border-radius: 6px; background: repeating-linear-gradient(180deg, #e9e6df 0 5px, #d8d4cc 5px 6px); position: relative; overflow: hidden; }
+  .z-thumb::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: z-sh 1.6s infinite; }
+  .z-thumb.z-still::after { display: none; }
+  @keyframes z-sh { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .z-rc b { font-size: 13.5px; } .z-rc .z-s { color: var(--mist); font-size: 12px; margin-top: 2px; }
+  .z-items { margin-top: 8px; border: 1px solid var(--rail); border-radius: 12px; overflow: hidden; }
+  .z-it { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 10px; font-size: 13.5px; border-top: 1px solid var(--rail); }
+  .z-it:first-child { border-top: 0; }
+  .z-it em { font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
+  .z-it small { grid-column: 1; color: var(--dim); font-size: 11.5px; }
+  .z-it.z-tot { background: var(--sea-2); font-weight: 650; }
+  .z-ok { color: #3fcba9; font-size: 12px; font-weight: 500; }
+  .z-warn { color: #e3ad3a; font-size: 12px; font-weight: 500; }
+  .z-split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 10px 0 6px; }
+  .z-split i { display: block; height: 100%; }
+  .z-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--mist); }
+  .z-leg span { display: inline-flex; align-items: center; gap: 5px; } .z-leg i { width: 8px; height: 8px; border-radius: 2px; }
+  .z-leg b { color: var(--foam); font-weight: 600; }
+  .z-links { display: flex; gap: 14px; margin-top: 10px; font-size: 13px; } .z-links a { color: var(--sky, #6fb2f5); text-decoration: none; }
+  .z-chat { display: flex; flex-direction: column; gap: 8px; }
+  .z-bub { max-width: 85%; padding: 9px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.45; }
+  .z-me { align-self: flex-end; background: var(--foam); color: #0B1424; }
+  .z-ai { align-self: flex-start; background: var(--sea-2); border: 1px solid var(--rail); }
+  .z-tbl { display: grid; grid-template-columns: 1fr 330px; gap: 0; border: 1px solid var(--rail); border-radius: 14px; overflow: hidden; background: var(--hull); }
+  .z-rows { border-right: 1px solid var(--rail); }
+  .z-r { display: grid; grid-template-columns: 70px 1fr 22px 80px; gap: 8px; align-items: center; padding: 9px 12px; font-size: 13px; border-top: 1px solid var(--rail); }
+  .z-r:first-child { border-top: 0; } .z-r.z-sel { background: rgba(111,178,245,.10); }
+  .z-r .z-d { color: var(--dim); } .z-r em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+  .z-r svg { width: 14px; height: 14px; color: var(--mist); }
+  .z-pane { padding: 14px; }
+  .z-q { background: rgba(227,173,58,.08); border: 1px solid rgba(227,173,58,.35); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="z-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="z-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="z-rcp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+</defs></svg>
+
+<div class="intro">
+  <h1>Receipt photos on any line</h1>
+  <p>Add a photo of a receipt to any line, on the phone or the wide screen. Finance reads it in the background and keeps <b>each item with its price</b>. The chat and search can then use the items, for example how much went on coffee beans across every shop. Before upload the phone <b>shrinks the photo and strips its location data</b>. The photo stays in Finance on your box. The reader can only see the receipt and the line it belongs to: no web access and no other lines.</p>
+</div>
+
+<div class="z-row">
+  <div class="z-fig"><div class="z-frame"><div class="z-sheet">
+    <h2>Greenleaf Market</h2>
+    <div class="z-meta">Sat 12 Dec 14:22 · −£23.40</div>
+    <div class="z-lab">Receipt</div>
+    <div class="z-add">
+      <span class="z-btn z-p"><svg><use href="#z-cam"/></svg>Take a photo</span>
+      <span class="z-btn"><svg><use href="#z-file"/></svg>Choose a file</span>
+    </div>
+    <p class="z-note">A photo or a screenshot. Finance reads the items and prices from it.</p>
+    <div class="z-lab">Category</div><div class="z-field">Groceries</div>
+    <div class="z-lab">Tags</div><div class="z-field" style="color:var(--dim)">#with-sam #birthday</div>
+  </div></div>
+  <p class="z-cap"><b>1. No receipt yet.</b> The line panel gets a Receipt section near the top. On the phone, "Take a photo" opens the camera directly.</p></div>
+
+  <div class="z-fig"><div class="z-frame"><div class="z-sheet">
+    <h2>Greenleaf Market</h2>
+    <div class="z-meta">Sat 12 Dec 14:22 · −£23.40</div>
+    <div class="z-lab">Receipt</div>
+    <div class="z-rc"><div class="z-thumb"></div><div><b>Reading the receipt…</b><div class="z-s">Usually under a minute. You can close this; the items appear on the line when it's done.</div></div></div>
+    <div class="z-lab">Category</div><div class="z-field">Groceries</div>
+    <div class="z-lab">Tags</div><div class="z-field" style="color:var(--dim)">#with-sam #birthday</div>
+  </div></div>
+  <p class="z-cap"><b>2. Reading.</b> Uploads finish in a second. Receipts wait in a queue, so you can photograph five at once and close the app.</p></div>
+
+  <div class="z-fig"><div class="z-frame"><div class="z-sheet">
+    <h2>Greenleaf Market</h2>
+    <div class="z-meta">Sat 12 Dec 14:22 · −£23.40</div>
+    <div class="z-lab">Receipt · 6 items</div>
+    <div class="z-items">
+      <div class="z-it"><span>Oat milk 1L</span><em>£1.85</em><small>Groceries</small></div>
+      <div class="z-it"><span>Coffee beans 500g</span><em>£7.50</em><small>Groceries</small></div>
+      <div class="z-it"><span>Sourdough loaf</span><em>£3.20</em><small>Groceries</small></div>
+      <div class="z-it"><span>Red wine × 2</span><em>£9.00</em><small>Alcohol</small></div>
+      <div class="z-it"><span>Washing-up liquid</span><em>£1.45</em><small>Household</small></div>
+      <div class="z-it"><span>Carrier bag</span><em>£0.40</em><small>Household</small></div>
+      <div class="z-it z-tot"><span>Total <span class="z-ok">· matches the line</span></span><em>£23.40</em></div>
+    </div>
+    <div class="z-split"><i style="flex:12.55;background:#338ced"></i><i style="flex:9;background:#e76624"></i><i style="flex:1.85;background:#00a888"></i></div>
+    <div class="z-leg"><span><i style="background:#338ced"></i>Groceries <b>£12.55</b></span><span><i style="background:#e76624"></i>Alcohol <b>£9.00</b></span><span><i style="background:#00a888"></i>Household <b>£1.85</b></span></div>
+    <div class="z-links"><a>View photo</a><a>Read again</a><a>Remove</a></div>
+  </div></div>
+  <p class="z-cap"><b>3. Read.</b> Each item has its price and a category. The total is checked against the line; when they differ, the gap is shown (a tip, a discount, a misread). Tap an item to fix its name, price or category. <b>The line itself stays in one category</b>; the item split is information only.</p></div>
+</div>
+
+<div class="z-row">
+  <div class="z-fig z-wide">
+    <div class="z-tbl">
+      <div class="z-rows">
+        <div class="z-r"><span class="z-d">14 Dec</span><span>Cornerstone Café</span><span></span><em>−£6.80</em></div>
+        <div class="z-r z-sel"><span class="z-d">12 Dec</span><span>Greenleaf Market</span><svg><use href="#z-rcp"/></svg><em>−£23.40</em></div>
+        <div class="z-r"><span class="z-d">11 Dec</span><span>Hartwell Hardware</span><svg><use href="#z-rcp"/></svg><em>−£41.15</em></div>
+        <div class="z-r"><span class="z-d">10 Dec</span><span>Northline Rail</span><span></span><em>−£18.60</em></div>
+        <div class="z-r"><span class="z-d">9 Dec</span><span>Greenleaf Market</span><svg><use href="#z-rcp"/></svg><em>−£31.02</em></div>
+      </div>
+      <div class="z-pane">
+        <b style="font-size:15px">Hartwell Hardware</b><div class="z-meta">Fri 11 Dec · −£41.15</div>
+        <div class="z-items">
+          <div class="z-it"><span>Wood screws (box)</span><em>£4.99</em><small>Home</small></div>
+          <div class="z-it"><span>Paint roller set</span><em>£12.50</em><small>Home</small></div>
+          <div class="z-it"><span>Exterior paint 2.5L</span><em>£24.99</em><small>Home</small></div>
+          <div class="z-it z-tot"><span>Total <span class="z-warn">· £1.33 more than you paid</span></span><em>£42.48</em></div>
+        </div>
+        <div class="z-q">The receipt says <b>£42.48</b>, but £41.15 left your account. Perhaps a discount at the till? <span style="color:var(--sky,#6fb2f5)">Fix an item</span></div>
+      </div>
+    </div>
+    <p class="z-cap"><b>4. Wide screen.</b> Lines with a receipt get a small receipt mark in the Spending table. You can drop a photo or screenshot onto the detail pane. Searching "paint" finds this line by its items.</p>
+  </div>
+
+  <div class="z-fig"><div class="z-frame"><div class="z-sheet z-chat">
+    <div class="z-bub z-me">How much have I spent on coffee beans since summer?</div>
+    <div class="z-bub z-ai">£46.50 on coffee beans since 1 July: 6 bags at £7.50–£8.00, all from receipts at Greenleaf Market. That's about one bag every 3 weeks. 4 shop trips have no receipt, so the real figure may be a little higher.</div>
+    <div class="z-bub z-me">What did the hardware shop runs add up to?</div>
+    <div class="z-bub z-ai">£142.30 over 4 visits. The receipts show £87.97 of it was paint and decorating.</div>
+  </div></div>
+  <p class="z-cap"><b>5. The chat uses the items.</b> It gets a tool to search items across receipts, with prices, as well as the lines. It says when lines without a receipt might change the answer.</p></div>
+</div>
+</body></html>

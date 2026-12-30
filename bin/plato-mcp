@@ -25,7 +25,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
         if (m.method === 'ping') return send({ jsonrpc: '2.0', id: m.id, result: {} });
         if (m.method === 'tools/list') { const d = await call(`/api/agent/tools/${APP}`); return send({ jsonrpc: '2.0', id: m.id, result: { tools: d.tools } }); }
         if (m.method === 'tools/call') {
-            try { const d = await call(`/api/agent/tools/${APP}/${encodeURIComponent(m.params?.name || '')}`, 'POST', { args: m.params?.arguments || {} }); return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: d.text }] } }); }
+            try { const d = await call(`/api/agent/tools/${APP}/${encodeURIComponent(m.params?.name || '')}`, 'POST', { args: m.params?.arguments || {} }); return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: d.text }, ...(d.image ? [{ type: 'image', data: d.image.data, mimeType: d.image.mimeType }] : [])] } }); }
             catch (e) { return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true } }); }
         }
         send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });

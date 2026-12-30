@@ -98,7 +98,7 @@ export function checks({ isaMatch = [], isaAdded = 0 } = {}) {
     const out = [];
     // 1. Emergency fund: cash savings against three months of essential spending.
     const since = t2d(Date.now() - 92 * DAY);
-    const ess = -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx WHERE kind = 'spend' AND amount < 0 AND booked >= ? AND category IN (${ESSENTIAL.map(() => '?').join(',')})`, since, ...ESSENTIAL)?.v || 0) / 3;
+    const ess = -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx_cat WHERE kind = 'spend' AND amount < 0 AND booked >= ? AND category IN (${ESSENTIAL.map(() => '?').join(',')})`, since, ...ESSENTIAL)?.v || 0) / 3;
     const cash = (S.get(`SELECT COALESCE(SUM(balance), 0) v FROM accounts WHERE kind = 'savings' AND closed = 0 AND balance > 0`)?.v || 0) + (S.get(`SELECT COALESCE(SUM(value), 0) v FROM holdings WHERE kind = 'cash'`)?.v || 0);
     if (ess > 0) { const m = Math.round((cash / ess) * 10) / 10; out.push({ id: 'emergency', state: m >= 3 ? 'ok' : 'warn', title: `Emergency fund: ${m} months`, text: `£${Math.round(cash / 100).toLocaleString('en-GB')} in savings and cash against about £${Math.round(ess / 100).toLocaleString('en-GB')} a month of essentials (bills, rent, groceries, transport). A common rule of thumb is 3 to 6 months.` }); }
     else out.push({ id: 'emergency', state: 'info', title: 'Emergency fund', text: 'Needs a few months of spending in Finance to work out.' });

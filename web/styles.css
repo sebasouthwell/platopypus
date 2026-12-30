@@ -2462,3 +2462,48 @@ body.cx { min-height: 100%; }
 .fin-tsug button em { font-style: normal; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .fin-tsug button.new { color: var(--brass); justify-content: flex-start; gap: 0; white-space: pre; }
 .fin-bulk select[data-btag] { width: auto; }
+
+/* Receipts on a line (2.48.0): photo, items with prices, total check, split by category. */
+.fin-rcpt { margin: 8px 0 12px; border-radius: 12px; transition: box-shadow .15s; }
+.fin-rcpt.drop { box-shadow: 0 0 0 2px #338ced; }
+.fin-rlab { font-size: 13px; color: var(--mist); margin: 0 2px 6px; }
+.fin-radd { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fin-radd.one { display: flex; align-items: center; gap: 10px; }
+.fin-radd .btn { justify-content: center; padding: 9px 12px; font-size: 13.5px; }
+.fin-radd .btn .i { width: 16px; height: 16px; }
+.fin-rhint { margin: 6px 2px 0; }
+.fin-rc { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: center; background: var(--hull-2); border: 1px solid var(--rail); border-radius: 12px; padding: 8px; font-size: 13.5px; }
+.fin-rthumb { display: block; width: 54px; height: 70px; border-radius: 6px; overflow: hidden; background: var(--sea-2); border: 1px solid var(--rail); }
+.fin-rthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fin-rthumb-row { margin-top: 8px; }
+.fin-ritems { border: 1px solid var(--rail); border-radius: 12px; overflow: hidden; }
+.fin-rit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 6px 10px; font-size: 13.5px; border-top: 1px solid var(--rail); }
+.fin-rit:first-child { border-top: 0; }
+.fin-rit em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.fin-rit small { grid-column: 1; color: var(--dim); font-size: 11.5px; }
+.fin-rit.tot { background: var(--hull-2); font-weight: 650; }
+.fin-rok { color: #3fcba9; font-size: 12px; font-weight: 500; }
+.fin-rwarn { color: #e3ad3a; font-size: 12px; font-weight: 500; }
+.fin-rsplit { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 10px 0 6px; }
+.fin-rsplit i { display: block; height: 100%; min-width: 3px; }
+.fin-rleg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--mist); }
+.fin-rleg span { display: inline-flex; align-items: center; gap: 5px; } .fin-rleg i { width: 8px; height: 8px; border-radius: 2px; }
+.fin-rleg b { color: var(--foam); font-weight: 600; }
+.fin-rsplit-l { font-size: 13.5px; margin: 10px 0 0; }
+.fin-rlinks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; align-items: center; }
+.fin-rlinks .linkish { color: #6fb2f5; text-decoration: none; }
+.fin-redit { display: flex; flex-direction: column; gap: 6px; }
+.fin-redit-r { display: grid; grid-template-columns: minmax(0, 1fr) 44px 64px minmax(0, 110px) 24px; gap: 5px; align-items: center; }
+.fin-redit-r input, .fin-redit-r select, .fin-redit-f input { min-width: 0; padding: 6px 7px; font-size: 13px; border-radius: 8px; background: var(--sea-2); border: 1px solid var(--rail); color: var(--foam); }
+.fin-redit-r .linkish { color: var(--dim); display: grid; place-items: center; } .fin-redit-r .linkish .i { width: 15px; height: 15px; }
+.fin-redit-f { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--mist); }
+.fin-redit-f .linkish { color: #6fb2f5; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; } .fin-redit-f .linkish .i { width: 14px; height: 14px; }
+.fin-redit-f input { width: 76px; margin-left: 6px; }
+.fin-rmark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--mist); }
+.fin-rmark .i { width: 13px; height: 13px; }
+@media (max-width: 420px) { .fin-redit-r { grid-template-columns: minmax(0, 1fr) 40px 58px 24px; } .fin-redit-r select { grid-column: 1 / 4; grid-row: 2; } .fin-redit-r [data-rdel] { grid-row: 1; grid-column: 4; } }
+.fin-rcpt .btn.primary { background: var(--brass); color: var(--brass-ink); border-color: transparent; }
+.fin-rcpt label { text-transform: none; letter-spacing: normal; font-weight: 400; }
+.fin-rcpt .fin-rsplit-l { color: var(--foam); }
+.fin-rcpt .fin-rsplit-l { display: flex; font-size: 13.5px; margin: 10px 0 0; }
+.fin-rcpt .fin-redit-f label { display: inline-flex; align-items: center; font-size: 13px; margin: 0; }

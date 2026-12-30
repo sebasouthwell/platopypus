@@ -197,7 +197,7 @@ function txRow(t) {
     const k = catOf(t.category); const kt = KIND_TAG[t.kind];
     const foreign = t.currency !== S.ov.homeCurrency;
     return `<button class="fin-tx" data-tx="${C.esc(t.id)}"><span class="ico ${t.category ? '' : 'dock'} ${t.logo ? 'has-logo' : ''}">${C.icon(t.category ? k.icon : 'info')}${t.logo ? `<img src="/api/finance/logo/${C.esc(t.logo)}" alt="" loading="lazy" decoding="async">` : ''}</span>
-      <span class="mid"><span class="t">${C.esc(t.name)}</span><span class="m">${kt ? `<span class="tag ${kt[1]}">${kt[0]}</span>` : `<span class="tag ${t.category ? 'dim' : ''}">${C.esc(t.category ? k.title : 'To check')}</span>`}${t.tags.map(g => `<span class="fin-htag">#${C.esc(g)}</span>`).join('')}${t.viaWrapper ? '<span class="muted">via card wrapper</span>' : ''}${t.label ? `<span class="muted">${C.esc(t.shop)}</span>` : ''}${(t.items?.length ? t.items : t.receipt?.items || []).length ? `<span class="muted">${C.esc((t.items?.length ? t.items : t.receipt.items).slice(0, 2).join(', '))}</span>` : t.note && !t.label ? `<span class="muted">“${C.esc(t.note.slice(0, 40))}”</span>` : ''}${t.time ? `<span class="muted">${C.esc(t.time)}</span>` : ''}</span></span>
+      <span class="mid"><span class="t">${C.esc(t.name)}</span><span class="m">${kt ? `<span class="tag ${kt[1]}">${kt[0]}</span>` : `<span class="tag ${t.category ? 'dim' : ''}">${C.esc(t.category ? k.title : 'To check')}</span>`}${t.tags.map(g => `<span class="fin-htag">#${C.esc(g)}</span>`).join('')}${t.viaWrapper ? '<span class="muted">via card wrapper</span>' : ''}${t.label ? `<span class="muted">${C.esc(t.shop)}</span>` : ''}${t.receipt ? `<span class="fin-rmark" title="Has a receipt">${C.icon('receipt')}</span>` : ''}${(t.items?.length ? t.items : t.receipt?.items || []).length ? `<span class="muted">${C.esc((t.items?.length ? t.items : t.receipt.items.map(i => i.name)).slice(0, 2).join(', '))}</span>` : t.note && !t.label ? `<span class="muted">“${C.esc(t.note.slice(0, 40))}”</span>` : ''}${t.time ? `<span class="muted">${C.esc(t.time)}</span>` : ''}</span></span>
       <span class="a ${t.amount > 0 ? 'in' : ''} ${['transfer', 'saving'].includes(t.kind) ? 'ns' : ''}">${C.esc(money(t.amount, t.currency, { sign: true }))}${foreign ? `<small>≈ ${C.esc(money(t.amountHome, S.ov.homeCurrency))}</small>` : ''}</span></button>`;
 }
 // ---------- Spending on a wide screen ----------
@@ -238,7 +238,7 @@ function spendWideHTML({ r, tg, ac, srcs, SRC_T, cur, byDay, reviewHTML }) {
               <span><input type="checkbox" data-tick="${C.esc(t.id)}" aria-label="Tick ${C.esc(t.name)}" ${spTicks.has(t.id) ? 'checked' : ''}></span>
               <span class="dim">${C.esc(t.time || '')}</span>
               <span class="ico ${t.logo ? 'has-logo' : ''}">${C.icon(t.category ? k.icon : 'info')}${t.logo ? `<img src="/api/finance/logo/${C.esc(t.logo)}" alt="" loading="lazy" decoding="async">` : ''}</span>
-              <span class="nm"><b>${C.esc(t.name)}</b>${t.viaWrapper ? `<em>${C.esc(t.viaWrapper)}</em>` : ''}</span>
+              <span class="nm"><b>${C.esc(t.name)}</b>${t.receipt ? `<span class="fin-rmark" title="Has a receipt">${C.icon('receipt')}</span>` : ''}${t.viaWrapper ? `<em>${C.esc(t.viaWrapper)}</em>` : ''}</span>
               <span class="ct ${t.category || kt ? '' : 'q'}">${C.esc(kt ? kt[0] : t.category ? k.title : 'To check')}</span>
               <span class="tg">${t.tags.map(g => `#${C.esc(g)}`).join(' ')}${t.label && t.label !== t.name ? `${t.tags.length ? ' · ' : ''}${C.esc(t.label)}` : t.note ? `${t.tags.length ? ' · ' : ''}${C.esc(t.note)}` : ''}</span>
               <span class="a ${t.amount > 0 ? 'in' : ''} ${['transfer', 'saving'].includes(t.kind) ? 'ns' : ''}">${C.esc(money(t.amount, t.currency, { sign: true }))}</span></div>`; }).join('')}`).join('') || '<p class="muted fin-none">Nothing here.</p>'}
@@ -285,7 +285,7 @@ async function spSelect(el, id, { scroll = true, focus = '' } = {}) {
     pane.innerHTML = `<div class="fin-card">${ci >= 0 ? `<div class="small dim">${ci + 1} of ${checks.length} to check on this page</div>` : ''}<h3>${C.esc(t.name)}</h3>${txFieldsHTML(t)}
       <div class="fin-pbtns"><button class="btn primary" data-psave>Save and next</button><button class="btn" data-ptalk>${C.icon('chat')}Ask about it</button></div>
       <div class="fin-keys"><span><kbd>↓</kbd> next</span><span><kbd>c</kbd> category</span><span><kbd>t</kbd> tags</span><span><kbd>x</kbd> tick</span><span><kbd>Enter</kbd> save</span></div></div>`;
-    wireTagSuggest(pane);
+    wireTagSuggest(pane); wireReceipt(pane, t);
     const catSel = C.$('[name=cat]', pane);
     catSel.addEventListener('change', async () => { if (catSel.value !== '__new') return; const c = await newCategoryDialog(); await spSelect(el, id, { scroll: false }); const s2 = C.$('[name=cat]', el.querySelector('[data-pane]')); if (c?.id && s2) s2.value = c.id; });
     C.$('[data-ptalk]', pane).onclick = () => openChatSheet(`About ${t.name} on ${fmtDay(t.date)} (${t.date}${t.time ? ` ${t.time}` : ''}, ${money(t.amount, t.currency)}): `);
@@ -328,7 +328,7 @@ async function openTx(id, preset = null) {
     const t = await C.api(`/api/finance/tx/${id}`);
     const { panel, close } = C.openDialog(`<h2>${C.esc(t.name)}</h2>${txFieldsHTML(t)}
       <div class="buttons"><button data-talk>${C.icon('chat')}Talk about it</button><button data-close>Cancel</button><button class="primary" data-save>Save</button></div>`, { size: 'small' });
-    wireTagSuggest(panel);
+    wireTagSuggest(panel); wireReceipt(panel, t);
     C.$('[data-talk]', panel).onclick = () => openChatSheet(`About ${t.name} on ${fmtDay(t.date)} (${t.date}${t.time ? ` ${t.time}` : ''}, ${money(t.amount, t.currency)}): `);
     const catSel = C.$('[name=cat]', panel);
     if (preset && [...catSel.options].some(o => o.value === preset)) catSel.value = preset;
@@ -367,9 +367,108 @@ function wireTagSuggest(root) {
         else if (e.key === 'Escape') { e.stopImmediatePropagation(); hide(); }
     });
 }
+// ---------- receipts on a line ----------
+// A photo of a receipt (taken or chosen), shrunk and re-encoded here first: at most 2000px on its long side, as a
+// JPEG, which also drops its location and other photo data. Finance's receipt reader reads it in the background; the
+// section checks back every few seconds while it is open. Read receipts list their items with prices, check the total
+// against the line, and can count the line in each of its items' categories (a split).
+const RC_COLS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+async function shrinkPhoto(file) {
+    if (file.type && !/^image\//.test(file.type)) throw new Error('Choose a photo or a screenshot.');
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch { src = await new Promise((ok, no) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error('This browser cannot open that photo. Try a JPEG or a screenshot.')); }; i.src = u; }); }
+    const s = Math.min(1, 2000 / Math.max(src.width, src.height));
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(src.width * s)); cv.height = Math.max(1, Math.round(src.height * s));
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(src, 0, 0, cv.width, cv.height); src.close?.();
+    let q = 0.85, blob = null;
+    do { blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); q -= 0.15; } while (blob && blob.size > 3e6 && q > 0.3);
+    if (!blob) throw new Error('Could not prepare that photo.');
+    return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = () => no(new Error('Could not read that photo.')); fr.readAsDataURL(blob); });
+}
+const rcGroups = t => { const m = new Map(); for (const it of t.receipt?.items || []) { if (typeof it.price !== 'number') continue; const c = it.category || t.category || 'other'; m.set(c, (m.get(c) || 0) + it.price); } return [...m].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]); };
+function receiptInner(t, edit = false) {
+    const r = t.receipt; const cur = t.currency; const coarse = matchMedia('(pointer: coarse)').matches;
+    const pick = `<input type="file" accept="image/*" capture="environment" data-rcam hidden><input type="file" accept="image/*" data-rfile hidden>`;
+    const addBtns = coarse ? `<div class="fin-radd"><button type="button" class="btn primary" data-rpick="cam">${C.icon('camera')}Take a photo</button><button type="button" class="btn" data-rpick="file">${C.icon('image')}Choose a file</button></div>`
+        : `<div class="fin-radd one"><button type="button" class="btn" data-rpick="file">${C.icon('camera')}Add a receipt photo</button><span class="muted small">or drop one here</span></div>`;
+    if (!r || !r.photo) {
+        const mail = r ? `<div class="fin-receipt">${C.icon('package')}<div><b>${C.esc(r.merchant)} order</b><div class="muted small">${r.items.length ? C.esc(r.items.map(i => i.name).join(', ')) : 'From an order email'}</div></div></div>` : '';
+        return `<div class="fin-rlab">Receipt</div>${mail}${addBtns}<p class="muted small fin-rhint">A photo or a screenshot. Finance reads the items and their prices from it.</p>${pick}`;
+    }
+    const thumb = `<a class="fin-rthumb" href="/api/finance/receipts/${C.esc(r.id)}/photo" target="_blank" rel="noopener" title="View the photo"><img src="/api/finance/receipts/${C.esc(r.id)}/photo" alt="Receipt photo"></a>`;
+    const links = list => `<div class="fin-rlinks">${list.map(([k, l]) => `<button type="button" class="linkish" data-ract="${k}">${l}</button>`).join('')}</div>`;
+    if (r.status === 'reading') return `<div class="fin-rlab">Receipt</div><div class="fin-rc">${thumb}<div><b>Reading the receipt…</b><div class="muted small">Usually under a minute. You can close this; the items appear on the line when it's done.</div></div></div>${links([['remove', 'Remove']])}${pick}`;
+    if (r.status === 'failed') return `<div class="fin-rlab">Receipt</div><div class="fin-rc">${thumb}<div><b>Finance couldn't read it</b><div class="muted small">${C.esc(r.note || 'Try a sharper photo, flat and in good light.')}</div></div></div>${links([['read', 'Read again'], ['replace', 'Replace photo'], ['remove', 'Remove']])}${pick}`;
+    if (edit) {
+        const opts = c => `<option value="">${C.esc(catOf(t.category).title)} (the line's)</option>${S.cats.filter(k => !['income', 'money-in', 'transfer', 'saving', 'investing'].includes(k.id)).map(k => `<option value="${k.id}" ${c === k.id ? 'selected' : ''}>${C.esc(k.title)}</option>`).join('')}`;
+        const row = (it = {}) => `<div class="fin-redit-r" data-rrow><input data-rn value="${C.esc(it.name || '')}" placeholder="Item" maxlength="120" aria-label="Item"><input data-rq value="${it.qty && it.qty !== 1 ? it.qty : ''}" placeholder="Qty" inputmode="decimal" aria-label="Quantity"><input data-rp value="${typeof it.price === 'number' ? (it.price / 100).toFixed(2) : ''}" placeholder="£" inputmode="decimal" aria-label="Price"><select data-rc aria-label="Category">${opts(it.category)}</select><button type="button" class="linkish" data-rdel aria-label="Remove this item">${C.icon('x')}</button></div>`;
+        return `<div class="fin-rlab">Receipt items</div><div class="fin-redit" data-rlist>${r.items.map(row).join('')}</div>
+          <template data-rtpl>${row()}</template>
+          <div class="fin-redit-f"><button type="button" class="linkish" data-radd>${C.icon('plus')}Add an item</button><label>Total on the receipt <input data-rtot value="${r.total ? (r.total / 100).toFixed(2) : ''}" inputmode="decimal" placeholder="£"></label></div>
+          <div class="fin-rlinks"><button type="button" class="btn primary" data-rsave>Save items</button><button type="button" class="btn" data-rcancel>Cancel</button></div>`;
+    }
+    const paid = -t.amount; const diff = r.total - paid;
+    const check = t.amount >= 0 || !r.total ? '' : Math.abs(diff) <= 1 ? '<span class="fin-rok">matches the line</span>' : `<span class="fin-rwarn">${C.esc(money(Math.abs(diff), cur))} ${diff > 0 ? 'more' : 'less'} than you paid</span>`;
+    const groups = rcGroups(t); const canSplit = groups.length >= 2 && t.kind === 'spend' && t.amount < 0;
+    const colOf = new Map(groups.map(([c], i) => [c, RC_COLS[Math.min(i, RC_COLS.length - 1)]]));
+    return `<div class="fin-rlab">Receipt · ${r.items.length} item${r.items.length === 1 ? '' : 's'}</div>
+      <div class="fin-ritems">${r.items.map(it => `<div class="fin-rit"><span>${C.esc(it.name)}${it.qty && it.qty !== 1 ? ` × ${C.esc(String(it.qty))}` : ''}</span><em>${typeof it.price === 'number' ? C.esc(money(it.price, cur)) : ''}</em>${groups.length >= 2 || it.category ? `<small>${C.esc(catOf(it.category || t.category).title)}</small>` : ''}</div>`).join('')}
+        <div class="fin-rit tot"><span>Total ${check ? `· ${check}` : ''}</span><em>${C.esc(money(r.total, cur))}</em></div></div>
+      ${r.note ? `<p class="muted small fin-rhint">${C.esc(r.note)}</p>` : ''}
+      ${groups.length >= 2 ? `<div class="fin-rsplit" aria-hidden="true">${groups.map(([c, v]) => `<i style="flex:${v};background:${colOf.get(c)}"></i>`).join('')}</div>
+        <div class="fin-rleg">${groups.map(([c, v]) => `<span><i style="background:${colOf.get(c)}"></i>${C.esc(catOf(c).title)} <b>${C.esc(money(v, cur))}</b></span>`).join('')}</div>` : ''}
+      ${canSplit ? `<label class="fin-check-l fin-rsplit-l"><input type="checkbox" data-rsplit ${t.parts?.length ? 'checked' : ''}> Count each part in its own category</label>
+        ${t.parts?.length ? `<p class="muted small fin-rhint">Counted as ${t.parts.slice().sort((a, b) => a.amount - b.amount).map(p => `${C.esc(catOf(p.category).title)} ${C.esc(money(-p.amount, S.ov?.homeCurrency || cur))}`).join(', ')}, shared out to what you paid.</p>` : `<p class="muted small fin-rhint">Now the whole line counts as ${C.esc(catOf(t.category).title)}.</p>`}` : ''}
+      ${links([['edit', 'Edit items'], ['read', 'Read again'], ['replace', 'Replace photo'], ['remove', 'Remove']])}<div class="fin-rthumb-row">${thumb}</div>${pick}`;
+}
+const receiptHTML = t => `<div class="fin-rcpt" data-rcpt>${receiptInner(t)}</div>`;
+function wireReceipt(root, t) {
+    const box = root.querySelector('[data-rcpt]'); if (!box) return;
+    let cur = t, editing = false, timer = null, armed = false;
+    const render = () => { box.innerHTML = receiptInner(cur, editing); bind(); poll(); };
+    const run = async (fn, busy) => { if (busy) box.innerHTML = `<div class="fin-rlab">Receipt</div><p class="muted small">${busy}</p>`; try { const n = await fn(); if (n?.id) cur = n; } catch (e) { C.toast(e.message, true); } render(); };
+    const upload = file => file && run(async () => C.api(`/api/finance/tx/${cur.id}/receipt`, { method: 'POST', body: { data: await shrinkPhoto(file) } }), 'Sending the photo…');
+    function poll() {
+        clearTimeout(timer); if (cur.receipt?.status !== 'reading') return;
+        timer = setTimeout(async () => { if (!box.isConnected) return; const n = await C.api(`/api/finance/tx/${cur.id}`).catch(() => null); if (!box.isConnected) return; if (n && n.receipt?.status !== 'reading' && !editing) { cur = n; render(); } else poll(); }, 4000);
+    }
+    function bind() {
+        box.querySelectorAll('[data-rpick]').forEach(b => b.onclick = () => box.querySelector(b.dataset.rpick === 'cam' ? '[data-rcam]' : '[data-rfile]')?.click());
+        box.querySelectorAll('[data-rcam],[data-rfile]').forEach(i => i.onchange = () => upload(i.files?.[0]));
+        box.querySelector('[data-rsplit]')?.addEventListener('change', e => run(() => C.api(`/api/finance/tx/${cur.id}/split`, { method: 'POST', body: { on: e.target.checked } })));
+        const rid = cur.receipt?.id;
+        box.querySelectorAll('[data-ract]').forEach(b => b.onclick = () => {
+            const a = b.dataset.ract;
+            if (a === 'edit') { editing = true; render(); box.querySelector('[data-rn]')?.focus(); }
+            else if (a === 'replace') box.querySelector('[data-rfile]')?.click();
+            else if (a === 'read') run(() => C.api(`/api/finance/receipts/${rid}/read`, { method: 'POST', body: {} }));
+            else if (a === 'remove') { if (!armed) { armed = true; b.textContent = 'Tap again to remove'; setTimeout(() => { armed = false; if (b.isConnected) b.textContent = 'Remove'; }, 4000); return; } armed = false; run(() => C.api(`/api/finance/receipts/${rid}/delete`, { method: 'POST', body: {} })); }
+        });
+        const list = box.querySelector('[data-rlist]');
+        if (list) {
+            const wireRow = r => { r.querySelector('[data-rdel]').onclick = () => r.remove(); };
+            list.querySelectorAll('[data-rrow]').forEach(wireRow);
+            box.querySelector('[data-radd]').onclick = () => { list.insertAdjacentHTML('beforeend', box.querySelector('[data-rtpl]').innerHTML); const r = list.lastElementChild; wireRow(r); r.querySelector('[data-rn]').focus(); };
+            box.querySelector('[data-rcancel]').onclick = () => { editing = false; render(); };
+            const pence = v => { const n = parseFloat(String(v).replace(/[£,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : undefined; };
+            box.querySelector('[data-rsave]').onclick = () => {
+                const items = [...list.querySelectorAll('[data-rrow]')].map(r => ({ name: r.querySelector('[data-rn]').value.trim(), qty: parseFloat(r.querySelector('[data-rq]').value) || undefined, price: pence(r.querySelector('[data-rp]').value), category: r.querySelector('[data-rc]').value || undefined })).filter(x => x.name);
+                if (!items.length) return C.toast('Add at least one item, or remove the receipt.', true);
+                editing = false; run(() => C.api(`/api/finance/receipts/${rid}/items`, { method: 'POST', body: { items, total: pence(box.querySelector('[data-rtot]').value) } }));
+            };
+            box.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } }));
+        }
+    }
+    // Drop a photo onto the line's panel (wide screens).
+    root.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); box.classList.add('drop'); } });
+    root.addEventListener('dragleave', e => { if (!root.contains(e.relatedTarget)) box.classList.remove('drop'); });
+    root.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; box.classList.remove('drop'); if (!f) return; e.preventDefault(); upload(f); });
+    bind(); poll();
+}
 function txFieldsHTML(t) {
     return `<p class="muted small">${C.esc(fmtDay(t.date))}${t.time ? ` ${C.esc(t.time)}` : ''} · ${C.esc(money(t.amount, t.currency, { sign: true }))}<br>${C.esc(t.raw)}</p>
-      ${t.receipt ? `<div class="fin-receipt">${C.icon('package')}<div><b>${C.esc(t.receipt.merchant)} order</b><div class="muted small">${t.receipt.items.length ? C.esc(t.receipt.items.join(', ')) : 'From an order email'}</div></div></div>` : ''}
+      ${receiptHTML(t)}
       <label class="fin-field">Category<select name="cat">${S.cats.map(c => `<option value="${c.id}" ${t.category === c.id ? 'selected' : ''}>${C.esc(c.title)}</option>`).join('')}${t.category ? '' : '<option value="" selected>To check</option>'}<option value="__new">＋ New category…</option></select></label>
       ${t.amount > 0 && t.kind !== 'income' && t.kind !== 'transfer' ? `<p class="muted small fin-backhint">Money in. Pick what it came back for (a refund, a friend paying their share) and it comes off that spending; pick Saving if it came out of your savings, and it comes off what you've saved. Money in leaves both alone.${t.kind === 'spend' ? ' <b>Now: comes off ' + C.esc(catOf(t.category).title) + '.</b>' : t.kind === 'saving' ? ' <b>Now: comes off saving.</b>' : ''}</p>` : ''}
       <label class="fin-check-l"><input type="checkbox" name="always" ${t.amount > 0 ? '' : 'checked'}> Always put ${C.esc(t.name)} here</label>

@@ -15,7 +15,7 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 
 // Spending (money out minus refunds, home currency) between two dates, by category, leaving out bill merchants.
 function spendBy(from, to, { exclude = new Set(), tag = null } = {}) {
-    const rows = S.all(`SELECT category, merchant, -SUM(amount_home) v FROM tx WHERE kind = 'spend' AND booked >= ? AND booked <= ? ${tag ? 'AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)' : ''} GROUP BY category, merchant`, ...(tag ? [from, to, tag] : [from, to]));
+    const rows = S.all(`SELECT category, merchant, -SUM(amount_home) v FROM tx_cat WHERE kind = 'spend' AND booked >= ? AND booked <= ? ${tag ? 'AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)' : ''} GROUP BY category, merchant`, ...(tag ? [from, to, tag] : [from, to]));
     const m = new Map(); for (const r of rows) { if (exclude.has(r.merchant)) continue; m.set(r.category, (m.get(r.category) || 0) + r.v); } return m;
 }
 const total = m => [...m.values()].reduce((a, b) => a + b, 0);
