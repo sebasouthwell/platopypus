@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 let db = null; let dbFile = null;
 
 const SCHEMA = `
@@ -93,6 +93,8 @@ export async function open(file) {
     for (const [c, t] of [['label', 'TEXT'], ['items', 'TEXT']]) if (!all('PRAGMA table_info(tx)').some(x => x.name === c)) db.exec(`ALTER TABLE tx ADD COLUMN ${c} ${t}`);
     // 9: receipts can be a photo the person added to a line: its file, whether it has been read yet, and a note.
     for (const [c, t] of [['file', 'TEXT'], ['status', 'TEXT'], ['note', 'TEXT']]) if (!all('PRAGMA table_info(receipts)').some(x => x.name === c)) db.exec(`ALTER TABLE receipts ADD COLUMN ${c} ${t}`);
+    // 10: a budget can count lines carrying the person's own tags (a JSON list) instead of tagging lines itself.
+    if (!all('PRAGMA table_info(plans)').some(c => c.name === 'tags')) db.exec('ALTER TABLE plans ADD COLUMN tags TEXT');
     const v = Number(get('SELECT v FROM meta WHERE k = ?', 'schema')?.v || 0);
     if (v < SCHEMA_VERSION) run('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'schema', String(SCHEMA_VERSION));
     for (const f of [file + '-wal', file + '-shm']) { try { if (fs.existsSync(f)) fs.chmodSync(f, 0o600); } catch { /* windows */ } }

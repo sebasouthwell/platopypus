@@ -1878,6 +1878,10 @@ body.cx { min-height: 100%; }
 .fin-plancard.dismissed { opacity: .6; }
 .fin-plancard .t { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
 .fin-plancard .r { display: flex; justify-content: space-between; color: var(--mist); margin-top: 4px; }
+.fin-plancard .t small { font-weight: 400; font-size: 12px; }
+.fin-pctags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.fin-pctags span { background: rgba(240,184,64,.14); color: var(--brass); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+.fin-pctags i { font-style: normal; color: var(--mist); font-size: 12px; }
 .mini { font-size: 12.5px; padding: 6px 10px; border-radius: 9px; background: var(--hull-2); color: var(--foam); font-weight: 500; }
 .mini.y { background: var(--brass); color: var(--brass-ink); }
 .fin-input { position: sticky; bottom: 8px; display: flex; gap: 8px; align-items: center; background: var(--hull); border: 1px solid var(--rail); border-radius: 22px; padding: 6px 6px 6px 14px; margin-top: 14px; }
@@ -1967,6 +1971,18 @@ body.cx { min-height: 100%; }
 .vk-h { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 4px 2px 8px; }
 .fin-net { font-size: 13px; color: var(--dim); margin: -4px 2px 10px; line-height: 1.5; }
 .fin-net b { color: var(--foam, inherit); }
+.fin-owed { padding: 0; overflow: hidden; }
+.fin-ow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; text-align: left; padding: 10px 12px; border-top: 1px solid var(--rail); font-size: 14px; color: var(--foam); background: none; }
+.fin-ow:first-child { border-top: 0; }
+button.fin-ow:active { background: var(--hull-2); }
+.fin-ow b { font-variant-numeric: tabular-nums; }
+.fin-ow .k { font-size: 11px; color: var(--dim); border: 1px solid var(--rail); border-radius: 999px; padding: 0 7px; margin-left: 6px; white-space: nowrap; }
+.fin-ow .s { grid-column: 1 / -1; color: var(--mist); font-size: 12px; }
+.fin-ow .s em { font-style: normal; color: var(--dim); }
+.fin-ow .dots { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+.fin-ow .dots i { width: 18px; height: 5px; border-radius: 3px; background: var(--hull-2); }
+.fin-ow .dots i.p { background: var(--dock); }
+.fin-ow.tot { background: var(--sea-2); font-weight: 650; }
 .fin-tx .a.ns { color: var(--dim); font-weight: 500; }
 .fin-was { display: block; font-size: 11px; font-weight: 500; color: var(--flare); text-align: right; }
 .fin-pacts { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }

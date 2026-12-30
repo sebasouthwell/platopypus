@@ -44,5 +44,7 @@ or repeat the whole email.
 - Order confirmations (Amazon and other shops): `save_receipt` (merchant, date, total in pence, items, order ref).
 - Bill notices (council tax, energy, broadband, water, TV licence): `save_bill_notice` with each due date and amount
   (council tax: the instalments listed on the bill, usually ten, none in the last two months of the tax year).
-- Pay-later agreements (Klarna, Clearpay, PayPal Pay in 3): `save_paylater` with the instalments.
+- Pay-later agreements (Klarna, Clearpay, PayPal Pay in 3, Zilch, Laybuy) and other payment plans for something bought in
+  instalments (store or furniture finance, a phone or laptop plan): `save_paylater` with every instalment. Not loans,
+  mortgages, service contracts or subscriptions.
 Call `job_progress` with the date you have read up to every so often, so a stopped job carries on from there.

@@ -1390,6 +1390,21 @@ phone's Update button. Mechanism:
   paid by direct debit say they can also be cancelled in the bank's app. The link finder (`fin-link`) is given only the
   bills' names and sites and has web search only. Bills with a link carry a small marker; the Year view can show only
   those ("Can manage online"). Ledger schema 7 (a `bill_links` table), added in place.
+- **2.49.0**: **Finance: budgets and limits on the person's own hashtags, set from the chat; what they owe.**
+  A limit per pay period can be on one tag or several together (stored as `coffee+lunch-out`; a line carrying two of
+  them counts once); the Limits dialog takes several tags. A dated budget can count the person's own tagged lines in
+  its dates (new `plans.tags`, a JSON list; schema 10, added in place, no data migration): it tags nothing itself and
+  ignores the going-out auto-linking. The chat agent gets a read-only `tags` tool (each tag's line count, its cost
+  over 90 days, and its last use) and can offer a `limit` card (tags or a category, an amount per pay period, alertAt)
+  or a budget card with tags; tags it names must already be in use, or the card is refused. The person confirms
+  either card, as before. The forecast's planned spending now reads each budget's own view.
+  **What they owe:** `owed()` lists credit and pay-later account balances (in the net already) and what is left on
+  active pay-later and payment plans (Plans, kind `paylater`), with the next payment, how many are paid and what falls
+  due before payday. Plans are taken off the overview's `net` (and `netWorth`); `netBeforePlans` keeps the old figure.
+  A plan whose provider has a `pay-later` account here is listed but not counted twice. Overview shows an Owed section;
+  the chat's `summary` carries `owed`. The email reader also saves other payment plans (store, furniture, phone or
+  laptop finance) with any provider name, not only Klarna, Clearpay, PayPal, Zilch and Laybuy.
+  Today's Latest (and Tonight's) lines open the line's details, receipt included, as in Spending.
 - **2.48.0**: **Finance: receipt photos on any line, read into items with prices, and lines split by category.**
   A line's panel (the phone dialog and the wide pane) has a Receipt section: take a photo or choose one (on a wide
   screen, drop it on the pane). The page shrinks it to 2000px at most and re-encodes it as a JPEG before sending, which

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import * as S from './store.js';
 import * as Pay from './payday.js';
 import * as Bills from './bills.js';
+import * as Plans from './plans.js';
 
 const DAY = 864e5;
 const d2t = d => Date.parse(d + 'T00:00:00Z');
@@ -14,8 +15,10 @@ const t2d = t => new Date(t).toISOString().slice(0, 10);
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // Spending (money out minus refunds, home currency) between two dates, by category, leaving out bill merchants.
+// tag: one tag, or several joined by + (a line carrying any of them, counted once).
 function spendBy(from, to, { exclude = new Set(), tag = null } = {}) {
-    const rows = S.all(`SELECT category, merchant, -SUM(amount_home) v FROM tx_cat WHERE kind = 'spend' AND booked >= ? AND booked <= ? ${tag ? 'AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)' : ''} GROUP BY category, merchant`, ...(tag ? [from, to, tag] : [from, to]));
+    const tags = tag ? String(tag).split('+').filter(Boolean) : [];
+    const rows = S.all(`SELECT category, merchant, -SUM(amount_home) v FROM tx_cat WHERE kind = 'spend' AND booked >= ? AND booked <= ? ${tags.length ? `AND id IN (SELECT tx FROM tx_tags WHERE tag IN (${tags.map(() => '?').join(', ')}))` : ''} GROUP BY category, merchant`, from, to, ...tags);
     const m = new Map(); for (const r of rows) { if (exclude.has(r.merchant)) continue; m.set(r.category, (m.get(r.category) || 0) + r.v); } return m;
 }
 const total = m => [...m.values()].reduce((a, b) => a + b, 0);
@@ -42,7 +45,7 @@ export function forecast(rule, day) {
     const cats = new Set([...spentNow.keys(), ...rest.keys(), ...billByCat.keys()]);
     const byCat = [...cats].map(c => ({ category: c, spent: spentNow.get(c) || 0, toCome: Math.round(rest.get(c) || 0) + (billByCat.get(c) || 0) })).map(x => ({ ...x, forecast: x.spent + x.toCome }));
     // Budgets you confirmed for the rest of this period are spending to come (above what usually goes out).
-    let planned = 0; for (const p of S.all(`SELECT * FROM plans WHERE kind = 'budget' AND status = 'active' AND COALESCE(end, start) >= ? AND start <= ?`, day, per.end)) { const spentP = -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx WHERE kind = 'spend' AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)`, p.tag)?.v || 0); planned += Math.max(0, p.amount - spentP); }
+    let planned = 0; for (const p of S.all(`SELECT * FROM plans WHERE kind = 'budget' AND status = 'active' AND COALESCE(end, start) >= ? AND start <= ?`, day, per.end)) planned += Math.max(0, Plans.view(p).left);
     return { planned, period: per, spent: total(spentNow), usual: Math.round(total(rest)), bills: billsLeft.reduce((a, b) => a + b.amount, 0), billsLeft, forecast: Math.round(total(spentNow) + total(rest)) + billsLeft.reduce((a, b) => a + b.amount, 0) + planned, byCat, history: prev.length };
 }
 
@@ -50,7 +53,8 @@ export function forecast(rule, day) {
 const SCOPES = ['category', 'tag', 'month', 'saving'];
 export function addLimit(b = {}) {
     const scope = String(b.scope || ''); if (!SCOPES.includes(scope)) throw httpError(400, 'A limit is on a category, a tag, the whole month, or the saving objective.');
-    const target = scope === 'category' || scope === 'tag' ? String(b.target || '').toLowerCase().replace(/^#/, '').slice(0, 40) : null;
+    // A tag limit is on one tag or several together (stored joined by +, e.g. coffee+lunch-out).
+    const target = scope === 'category' ? String(b.target || '').toLowerCase().slice(0, 40) : scope === 'tag' ? Plans.cleanTags(Array.isArray(b.tags) && b.tags.length ? b.tags : b.target).sort().join('+') : null;
     if ((scope === 'category' || scope === 'tag') && !target) throw httpError(400, 'Pick what the limit is on.');
     const amount = Math.round(Number(b.amount)); if (!(amount > 0)) throw httpError(400, 'A limit is an amount above zero.');
     const alertAt = Math.min(100, Math.max(10, Math.round(Number(b.alertAt) || 80)));

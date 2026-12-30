@@ -1,6 +1,7 @@
 // Plans: things the person confirmed.
 //   budget   an evening or event (or any dates): an amount, filled by the payments it links (by its #tag; payments in
-//            its window in the usual going-out categories are tagged automatically)
+//            its window in the usual going-out categories are tagged automatically). Or, given the person's own tags,
+//            filled by lines in its dates carrying any of them (a line with two counts once); nothing is tagged for it.
 //   goal     a savings goal: a target, a monthly amount, a date; filled by savings tagged to it (and amounts added by hand)
 //   paylater a pay-later agreement: a total and instalments; each instalment is marked paid when a matching payment
 //            to the provider shows up, and unpaid ones count as bills
@@ -20,6 +21,8 @@ const GOING_OUT = ['nights-out', 'eating-out', 'entertainment', 'transport', 'gi
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'plan';
 const uniqueTag = base => { let t = base, n = 2; while (S.get('SELECT 1 FROM plans WHERE tag = ?', t)) t = `${base}-${n++}`; return t; };
 const sched = p => (p.schedule ? JSON.parse(p.schedule) : null);
+export const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,+]+/)).map(x => String(x).toLowerCase().replace(/['’]/g, '').replace(/^#/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)).filter(Boolean))].slice(0, 10);
+const tagsOf = p => { try { const t = p.tags ? JSON.parse(p.tags) : null; return Array.isArray(t) && t.length ? t : null; } catch { return null; } };
 
 export function create(b = {}) {
     const kind = String(b.kind || ''); if (!KINDS.includes(kind) || kind === 'record') throw httpError(400, 'A plan is a budget, a savings goal or a pay-later agreement.');
@@ -41,8 +44,10 @@ export function create(b = {}) {
         schedule = JSON.stringify({ instalments: list, from: b.from || null }); merchant = clip(b.provider || 'klarna', 40).toLowerCase();
     }
     const category = kind === 'budget' && b.category ? String(b.category) : null;
+    const own = kind === 'budget' ? cleanTags(b.tags) : [];
     const id = `p${crypto.randomBytes(4).toString('hex')}`; const tag = uniqueTag(slug(b.tag || name));
     S.run('INSERT INTO plans (id, kind, name, amount, start, end, tag, category, monthly, schedule, merchant, status, note, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, kind, name, amount, start, end, tag, category, monthly, schedule, merchant, 'active', clip(b.note, 300) || null, Date.now());
+    if (own.length) S.run('UPDATE plans SET tags = ? WHERE id = ?', JSON.stringify(own), id);
     if (kind === 'budget') linkWindow(S.get('SELECT * FROM plans WHERE id = ?', id));
     if (kind === 'paylater') matchInstalments();
     return view(S.get('SELECT * FROM plans WHERE id = ?', id));
@@ -71,7 +76,7 @@ export function remove(pid) { const p = plan(pid); S.run('DELETE FROM plans WHER
 
 // Tag going-out payments in a budget's window (its dates; a one-day budget runs from noon to 05:00 the next day).
 function linkWindow(p, ids = null) {
-    if (p.kind !== 'budget' || p.status !== 'active') return 0;
+    if (p.kind !== 'budget' || p.status !== 'active' || tagsOf(p)) return 0;
     const cats = p.category ? [p.category] : GOING_OUT;
     const rows = ids ? ids.map(i => S.get('SELECT * FROM tx WHERE id = ?', i)).filter(Boolean) : S.all(`SELECT * FROM tx WHERE kind = 'spend' AND booked >= ? AND booked <= ?`, p.start, t2d(d2t(p.end || p.start) + DAY));
     let n = 0;
@@ -113,8 +118,16 @@ export function dueInstalments(from, to) {
 }
 const spentOn = tag => -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx WHERE kind = 'spend' AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)`, tag)?.v || 0);
 const savedOn = tag => -(S.get(`SELECT COALESCE(SUM(amount_home), 0) v FROM tx WHERE kind = 'saving' AND id IN (SELECT tx FROM tx_tags WHERE tag = ?)`, tag)?.v || 0);
+// A budget on the person's own tags: lines in its dates (to 05:00 after its last day) carrying any of them.
+function ownSpent(p, tags) {
+    const q = tags.map(() => '?').join(', '); const to = t2d(d2t(p.end || p.start) + DAY);
+    const r = S.get(`SELECT COALESCE(SUM(amount_home), 0) v, COUNT(*) n FROM tx WHERE kind = 'spend' AND booked >= ? AND (booked < ? OR (booked = ? AND COALESCE(time, '00:00') < '05:00')) AND id IN (SELECT tx FROM tx_tags WHERE tag IN (${q}))`, p.start, to, to, ...tags);
+    return { spent: -(r?.v || 0), n: r?.n || 0 };
+}
 export function view(p) {
-    const base = { id: p.id, kind: p.kind, name: p.name, amount: p.amount, start: p.start, end: p.end, tag: p.tag, category: p.category, status: p.status, note: p.note, created: p.created, done: p.done };
+    const tags = tagsOf(p);
+    const base = { id: p.id, kind: p.kind, name: p.name, amount: p.amount, start: p.start, end: p.end, tag: p.tag, tags, category: p.category, status: p.status, note: p.note, created: p.created, done: p.done };
+    if (p.kind === 'budget' && tags) { const { spent, n } = ownSpent(p, tags); return { ...base, spent, linked: n, left: p.amount - spent }; }
     if (p.kind === 'budget' || p.kind === 'record') { const spent = spentOn(p.tag); const n = S.get('SELECT COUNT(*) n FROM tx_tags WHERE tag = ?', p.tag).n; return { ...base, spent, linked: n, left: p.amount - spent }; }
     if (p.kind === 'goal') {
         const s = sched(p) || {}; const saved = savedOn(p.tag) + (s.added || 0); const left = Math.max(0, p.amount - saved);
@@ -124,7 +137,7 @@ export function view(p) {
     }
     const s = sched(p) || { instalments: [] }; const paid = s.instalments.filter(i => i.paid).reduce((a, i) => a + i.amount, 0);
     const next = s.instalments.find(i => !i.paid) || null;
-    return { ...base, provider: p.merchant, instalments: s.instalments, paid, left: p.amount - paid, next };
+    return { ...base, provider: p.merchant, from: s.from || null, instalments: s.instalments, paid, left: p.amount - paid, next };
 }
 export function list({ status = null } = {}) { return S.all(`SELECT * FROM plans ${status ? 'WHERE status = ?' : ''} ORDER BY status, COALESCE(end, start) DESC, created DESC`, ...(status ? [status] : [])).map(view); }
 // The plans that set money aside in this pay period (goals' monthly amounts), for the overview.

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlatOpypus: Finance, what you owe (design mockup)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  /* Mockup frame only. Every provider, purchase and figure is invented. */
+  html, body { height: auto; overflow: auto; }
+  body { background: #070d19; padding: 32px 28px 60px; }
+  .intro { max-width: 820px; margin: 0 auto 24px; color: var(--mist); font-size: 14.5px; line-height: 1.55; }
+  .intro h1 { color: var(--foam); font-size: 24px; margin-bottom: 8px; } .intro b { color: var(--foam); }
+  .z-row { display: flex; gap: 32px; justify-content: center; flex-wrap: wrap; align-items: flex-start; }
+  .z-fig { width: 360px; }
+  .z-cap { color: var(--mist); font-size: 13.5px; line-height: 1.45; margin-top: 12px; } .z-cap b { color: var(--foam); }
+  .z-frame { border: 1px solid var(--rail); border-radius: 26px; padding: 16px; background: var(--sea); }
+  .z-h2 { font-size: 15px; font-weight: 650; color: var(--foam); margin: 14px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  .z-h2 span { color: var(--mist); font-size: 12.5px; font-weight: 400; }
+  .z-net { color: var(--mist); font-size: 13.5px; margin: 0 2px 10px; line-height: 1.5; } .z-net b { color: var(--foam); }
+  .z-card { background: var(--hull); border: 1px solid var(--rail); border-radius: 14px; overflow: hidden; }
+  .z-ow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 12px; border-top: 1px solid var(--rail); font-size: 14px; }
+  .z-ow:first-child { border-top: 0; }
+  .z-ow .s { grid-column: 1 / -1; color: var(--mist); font-size: 12px; }
+  .z-ow b { font-variant-numeric: tabular-nums; }
+  .z-ow .k { font-size: 11px; color: var(--dim); border: 1px solid var(--rail); border-radius: 999px; padding: 0 7px; margin-left: 6px; }
+  .z-dots { display: flex; gap: 3px; margin-top: 5px; grid-column: 1 / -1; }
+  .z-dots i { width: 18px; height: 5px; border-radius: 3px; background: var(--hull-2); }
+  .z-dots i.p { background: var(--dock); }
+  .z-tot { background: var(--sea-2); font-weight: 650; }
+  .z-mail { display: inline-flex; gap: 4px; align-items: center; color: var(--dim); font-size: 11.5px; }
+  .z-acc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+  .z-acc div { background: var(--hull); border: 1px solid var(--rail); border-radius: 12px; padding: 9px 10px; font-size: 13px; color: var(--mist); }
+  .z-acc b { display: block; color: var(--foam); font-size: 15px; margin-top: 2px; }
+  .z-sheet { background: var(--hull); border: 1px solid var(--rail); border-radius: 18px; padding: 14px; }
+  .z-bub { background: var(--sea-2); border-radius: 14px; padding: 10px 12px; font-size: 13.5px; color: var(--foam); line-height: 1.45; }
+  .z-me { background: var(--hull-2); margin-left: 40px; margin-bottom: 8px; }
+</style></head><body>
+<div class="intro"><h1>What you owe</h1>
+  <p>Pay-in-3 and other payment plans the email reader finds are already saved under Plans. They now also count as <b>debt</b>, alongside what's on your credit cards. On Overview they get their own <b>Owed</b> section, and your net figure takes them off. You don't need an account for any of them. If you do connect a provider as an account, its plans aren't counted twice.</p></div>
+<div class="z-row">
+  <div class="z-fig"><div class="z-frame">
+    <div class="z-h2">Accounts</div>
+    <div class="z-net">Net <b>£1,184</b> after £716 owed · <b>£6,920</b> with investments</div>
+    <div class="z-acc"><div>Current<b>£1,512.40</b></div><div>Savings<b>£388.00</b></div></div>
+    <div class="z-h2">Owed <span>£716 · £20 due before payday</span></div>
+    <div class="z-card">
+      <div class="z-ow"><span>Credit card<span class="k">card</span></span><b>£312.06</b><span class="s">Balance on the card · in your net already</span></div>
+      <div class="z-ow"><span>Trainers<span class="k">Pay in 3</span></span><b>£40.00</b><span class="s">Next £20.00 on 14 Jan · 1 of 3 paid · <span class="z-mail">from email</span></span><span class="z-dots"><i class="p"></i><i></i><i></i></span></div>
+      <div class="z-ow"><span>Headphones<span class="k">Pay in 4</span></span><b>£64.00</b><span class="s">Next £32.00 on 20 Jan · 2 of 4 paid · <span class="z-mail">from email</span></span><span class="z-dots"><i class="p"></i><i class="p"></i><i></i><i></i></span></div>
+      <div class="z-ow"><span>Sofa<span class="k">Payment plan</span></span><b>£300.00</b><span class="s">£50.00 a month, next 2 Feb · 6 of 12 paid · <span class="z-mail">from email</span></span><span class="z-dots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="z-ow z-tot"><span>Total owed</span><b>£716.06</b></div>
+    </div>
+  </div><div class="z-cap"><b>Overview, phone.</b> Cards and plans are listed together. Instalments are ticked off when the matching payment leaves your account. Tapping a plan opens it in Plans.</div></div>
+  <div class="z-fig"><div class="z-frame">
+    <div class="z-sheet">
+      <div class="z-bub z-me">How much do I owe on pay later?</div>
+      <div class="z-bub">£404 across 3 plans, plus £312 on your card. £20 of it is due before payday (Trainers, 14 Jan). After that, what's left to spend until payday is £286.</div>
+    </div>
+  </div><div class="z-cap"><b>The chat</b> sees the same totals, so it can answer questions about debt, and these payments are already counted in what's left to spend.</div></div>
+</div>
+</body></html>

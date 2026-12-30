@@ -44,7 +44,7 @@ export const JOB_TOOLS = {
     'fin-logo': ['shops_without_logos', 'save_shop_site', 'job_progress', 'job_done'],
     // Reading receipt photos the person added: the waiting photos and their lines only, no web, and it can only save items.
     'fin-rcpt': ['receipts_to_read', 'receipt_photo', 'categories', 'save_receipt_items', 'job_progress', 'job_done'],
-    'fin-chat': ['summary', 'search', 'items', 'categories', 'patterns', 'plans', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'day_lines', 'label_line', 'to_check', 'place_merchant', 'job_progress', 'job_done'],
+    'fin-chat': ['summary', 'search', 'items', 'categories', 'patterns', 'plans', 'tags', 'bills', 'limits', 'investments', 'what_if', 'tag', 'chat_reply', 'day_lines', 'label_line', 'to_check', 'place_merchant', 'job_progress', 'job_done'],
 };
 export const jobOfShell = name => Object.keys(JOB_TOOLS).find(p => String(name || '').startsWith(p + '-')) || null;
 // Read-only tools of the Claude app's Gmail connector: the only connector tools the email job is allowed.
